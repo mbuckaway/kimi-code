@@ -1,0 +1,30 @@
+{
+  "version": "0.39.1-MB.1.67",
+  "tag": "v0.39.1-MB.1.67",
+  "platforms": {
+    "darwin-arm64": {
+      "filename": "kimi-code-darwin-arm64.zip",
+      "checksum": "e8d3ccaaf9c1478af6b8906fc696575ad314433389c920e38fe1fbf209064034"
+    },
+    "darwin-x64": {
+      "filename": "kimi-code-darwin-x64.zip",
+      "checksum": "aa84cc7b3c6fb897651848bacb8db9b93a4095f947a106b601077dbe282052a7"
+    },
+    "linux-arm64": {
+      "filename": "kimi-code-linux-arm64.zip",
+      "checksum": "7bdc8043bc2b39ccd7e37f97d7a56e6a54ef2d1fb7ed438c3816aa91e6fecb53"
+    },
+    "linux-x64": {
+      "filename": "kimi-code-linux-x64.zip",
+      "checksum": "04a47b582f7bbf36e1e4351235b726b6efe855044016c89a66a1d676dd5a58fe"
+    },
+    "win32-arm64": {
+      "filename": "kimi-code-win32-arm64.zip",
+      "checksum": "e0f6888b68fcba4018b639b71d6edb849e27c9c42d27a4f97b83d3c03d656fed"
+    },
+    "win32-x64": {
+      "filename": "kimi-code-win32-x64.zip",
+      "checksum": "ffcaa772abdfea2d29e08efb742e1419ffd4eb674cbf619eb24e3ad388d25992"
+    }
+  }
+}
