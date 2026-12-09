@@ -9,7 +9,6 @@ import { IAgentStateService } from '#/agent/state/agentState';
 import { AgentStateService } from '#/agent/state/agentStateService';
 import { IAgentScopeContext, makeAgentScopeContext, type IAgentScopeContext as AgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IEventBus, ISessionEventBus } from '#/app/event/eventBus';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import { InMemoryStorageService } from '#/persistence/backends/memory/inMemoryStorageService';
 import { IAppendLogStore } from '#/persistence/interface/appendLogStore';
 import { IFileSystemStorageService } from '#/persistence/interface/storage';
@@ -32,7 +31,6 @@ interface TestAgentWireDependencies {
   readonly eventBus?: IEventBus;
   readonly storage?: IFileSystemStorageService;
   readonly logger?: ILogService;
-  readonly telemetry?: ITelemetryService;
 }
 
 const noopLog: IAppendLogStore = {
@@ -96,9 +94,6 @@ export function registerTestAgentWire(
   if (dependencies.logger !== undefined) {
     ix.stub(ILogService, dependencies.logger);
   }
-  if (dependencies.telemetry !== undefined) {
-    ix.stub(ITelemetryService, dependencies.telemetry);
-  }
   ix.set(IWireService, new SyncDescriptor(WireService));
   const eventBus = ix.get(IEventBus);
   if (typeof (eventBus as Partial<ISessionEventBus>).activateAgent === 'function') {
@@ -117,7 +112,6 @@ export function registerTestAgentWireServices(
   registration.defineInstance(IEventBus, noopEventBus);
   registration.defineInstance(IFileSystemStorageService, new InMemoryStorageService());
   registration.defineInstance(ILogService, noopLogger);
-  registration.defineInstance(ITelemetryService, noopTelemetryService);
   registration.defineInstance(IAgentStateService, new AgentStateService());
   registration.define(IWireService, WireService);
   registration.define(IEventDispatcher, EventDispatcherService);

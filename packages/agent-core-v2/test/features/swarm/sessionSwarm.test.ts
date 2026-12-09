@@ -19,7 +19,6 @@ import { IEventBus } from '#/app/event/eventBus';
 import type { Event2 } from '#/app/event/event2';
 import { APIProviderRateLimitError } from '#/kosong/contract/errors';
 import { ProtocolErrors } from '#/kosong/protocol/errors';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import {
   IAgentLifecycleService,
   type CreateAgentOptions,
@@ -1837,7 +1836,6 @@ function agentHandle(
         }
         if (serviceId === IEventBus) return eventBus;
         if (serviceId === IEventDispatcher) return dispatcher;
-        if (serviceId === ITelemetryService) return noopTelemetryService;
         if (serviceId === IAgentLifecycleService) return lifecycle;
         return undefined;
       }) as IAgentScopeHandle['accessor']['get'],

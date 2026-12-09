@@ -24,9 +24,7 @@ import type {
 } from '#/agent/toolExecutor/toolHooks';
 import { IConfigService } from '#/app/config/config';
 import { describeUnknownError } from '#/app/config/configPure';
-import { IAgentTelemetryContextService } from '#/app/telemetry/agentTelemetryContext';
 import { IEventBus } from '#/app/event/eventBus';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { DEFAULT_MODEL_SECTION, PLANNING_MODEL_SECTION } from '#/app/kosongConfig/configSection';
 import { IModelCatalog } from '#/kosong/model/catalog';
 import { IHostFileSystem } from '#/os/interface/hostFileSystem';
@@ -62,7 +60,6 @@ export class AgentPlanService extends Service implements IAgentPlanService {
     @IHostFileSystem private readonly hostFs: IHostFileSystem,
     @IBlobStore private readonly blobs: IBlobStore,
     @IAgentLifecycleService agentLifecycle: IAgentLifecycleService,
-    @IAgentTelemetryContextService private readonly telemetryContext: IAgentTelemetryContextService,
     @IEventBus eventBus: IEventBus,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
     @ISessionContext private readonly sessionCtx: ISessionContext,
@@ -70,7 +67,6 @@ export class AgentPlanService extends Service implements IAgentPlanService {
     @IAgentToolExecutorService toolExecutor: IAgentToolExecutorService,
     @IAgentToolApprovalService private readonly toolApproval: IAgentToolApprovalService,
     @IAgentPermissionModeService private readonly modeService: IAgentPermissionModeService,
-    @ITelemetryService telemetry: ITelemetryService,
     @IAgentStateService private readonly agentState: IAgentStateService,
     @IConfigService private readonly configService: IConfigService,
     @IAgentProfileService private readonly profile: IAgentProfileService,
@@ -80,17 +76,10 @@ export class AgentPlanService extends Service implements IAgentPlanService {
     super();
     this.agentState.contributeState(planKey);
 
-    this.review = new ExitPlanModeReview(this, this.toolApproval, telemetry);
+    this.review = new ExitPlanModeReview(this, this.toolApproval);
 
     this._register(
-      this.dispatcher.hooks.onDidRestore.register('plan', async (_ctx, next) => {
-        this.restoreTelemetryMode();
-        await next();
-      }),
-    );
-    this._register(
       eventBus.subscribe(ContextUndone, () => {
-        this.restoreTelemetryMode();
         void this.dispatcher.dispatch(
           new AgentStatusUpdated({ agentId: this.agentCtx.agentId, planMode: this.isActive }),
         );
@@ -168,10 +157,6 @@ export class AgentPlanService extends Service implements IAgentPlanService {
     return this.planFilePathFor(state.id);
   }
 
-  private restoreTelemetryMode(): void {
-    this.telemetryContext.set({ mode: this.isActive ? 'plan' : 'agent' });
-  }
-
   private createPlanId(): string {
     return generateHeroSlug(randomUUID(), new Set());
   }
@@ -186,7 +171,6 @@ export class AgentPlanService extends Service implements IAgentPlanService {
     try {
       await this.ensurePlanDirectory(planFilePath);
       await this.dispatcher.dispatch(new PlanModeEnter({ agentId: this.agentCtx.agentId, id }));
-      this.telemetryContext.set({ mode: 'plan' });
       enterRecorded = true;
       await this.maybeSwitchToPlanningModel();
       if (createFile) {
@@ -202,7 +186,6 @@ export class AgentPlanService extends Service implements IAgentPlanService {
 
   async cancel(id?: string): Promise<void> {
     void this.dispatcher.dispatch(new PlanModeCancel({ agentId: this.agentCtx.agentId, id }));
-    this.telemetryContext.set({ mode: 'agent' });
     await this.restoreModelAfterPlan();
   }
 
@@ -214,7 +197,6 @@ export class AgentPlanService extends Service implements IAgentPlanService {
 
   async exit(id?: string): Promise<void> {
     void this.dispatcher.dispatch(new PlanModeExit({ agentId: this.agentCtx.agentId, id }));
-    this.telemetryContext.set({ mode: 'agent' });
     await this.restoreModelAfterPlan();
   }
 

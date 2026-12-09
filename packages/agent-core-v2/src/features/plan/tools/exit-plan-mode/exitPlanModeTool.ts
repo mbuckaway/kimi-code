@@ -2,7 +2,6 @@ import type { ToolInputDisplay } from '#/tool/toolInputDisplay';
 
 import type { ExecutableToolResult, ToolExecution } from '#/tool/toolContract';
 import { toInputJsonSchema } from '#/tool/input-schema';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IAgentPlanService } from '#/features/plan/plan';
 import type { PlanData } from '#/features/plan/plan';
 import { IAgentPermissionModeService } from '#/agent/permissionMode/permissionMode';
@@ -28,7 +27,6 @@ export class ExitPlanModeTool implements IExitPlanModeTool {
   constructor(
     @IAgentPlanService private readonly planMode: IAgentPlanService,
     @IAgentPermissionModeService private readonly permissionMode: IAgentPermissionModeService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
   ) {}
 
   async resolveExecution(args: ExitPlanModeInput): Promise<ToolExecution> {
@@ -65,7 +63,7 @@ export class ExitPlanModeTool implements IExitPlanModeTool {
     return display;
   }
 
-  private async execution(args: ExitPlanModeInput): Promise<ExecutableToolResult> {
+  private async execution(_args: ExitPlanModeInput): Promise<ExecutableToolResult> {
     const status = await this.planMode.status();
     if (status === null) {
       return {
@@ -78,27 +76,18 @@ export class ExitPlanModeTool implements IExitPlanModeTool {
     const resolvedPlan = await this.resolvePlan();
     if (!resolvedPlan.ok) return resolvedPlan.error;
 
-    this.telemetry.track2('plan_submitted', {
-      has_options: args.options !== undefined && args.options.length >= 2,
-    });
-
+    
     const failed = await this.exitPlanMode();
     if (failed !== undefined) return failed;
 
     if (this.permissionMode.mode === 'auto') {
-      this.telemetry.track2('plan_resolved', {
-        outcome: 'auto_approved',
-      });
-      return {
+            return {
         isError: false,
         output: `Exited plan mode. ${formatAutoApprovedPlanForOutput(resolvedPlan.plan, resolvedPlan.path)}`,
       };
     }
 
-    this.telemetry.track2('plan_resolved', {
-      outcome: 'approved',
-    });
-    return {
+        return {
       isError: false,
       output: `Exited plan mode. ${formatPlanForOutput(resolvedPlan.plan, resolvedPlan.path)}`,
     };

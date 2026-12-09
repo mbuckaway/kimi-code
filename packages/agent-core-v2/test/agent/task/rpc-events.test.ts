@@ -31,11 +31,9 @@ import {
   createTestAgent,
   externalHookServices,
   homeDirServices,
-  telemetryServices,
   type TestAgentContext,
   type TestAgentServiceOverride,
 } from '../../harness';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { executeTool, type TestExecutableToolContext } from '../../tools/fixtures/execute-tool';
 import {
   createAgentTaskPersistence,
@@ -159,7 +157,6 @@ interface TaskServiceFixture {
   ctx: TestAgentContext;
   agent: FakeTaskAgent;
   manager: TaskServiceTestManager;
-  records: TelemetryRecord[];
   persistence?: ReturnType<typeof createAgentTaskPersistence>;
 }
 
@@ -178,8 +175,6 @@ function createAgentTaskService(options: {
   maxRunningTasks?: number;
   hooks?: FakeTaskAgent['hooks'];
 } = {}): TaskServiceFixture {
-  const records: TelemetryRecord[] = [];
-  const telemetry = recordingTelemetry(records);
   const hookEngine: Pick<IExternalHooksRunnerService, 'trigger' | 'triggerBlock' | 'fireAndForgetTrigger'> | undefined = options.hooks === undefined
     ? undefined
     : {
@@ -187,7 +182,7 @@ function createAgentTaskService(options: {
         triggerBlock: vi.fn().mockResolvedValue(undefined),
         fireAndForgetTrigger: options.hooks.fireAndForgetTrigger,
       };
-  const overrides: TestAgentServiceOverride[] = [telemetryServices(telemetry)];
+  const overrides: TestAgentServiceOverride[] = [];
   if (options.sessionDir !== undefined) {
     overrides.push(homeDirServices(options.sessionDir));
   }
@@ -234,7 +229,6 @@ function createAgentTaskService(options: {
     ctx,
     agent,
     manager: ctx.get(IAgentTaskService) as TaskServiceTestManager,
-    records,
     persistence,
   };
 }
@@ -310,7 +304,7 @@ describe('AgentTaskService — event emission', () => {
   });
 
   it('emits task.started for process tasks', () => {
-    const { agent, manager, records } = createAgentTaskService();
+    const { agent, manager } = createAgentTaskService();
     const taskId = registerProcess(manager, pendingProcess(), 'sleep 60', 'demo');
 
     expect(agent.emittedEvents).toContainEqual(
@@ -323,14 +317,10 @@ describe('AgentTaskService — event emission', () => {
         }),
       }),
     );
-    expect(records).toContainEqual({
-      event: 'background_task_created',
-      properties: { agent_id: 'main', task_id: taskId, kind: 'bash' },
-    });
   });
 
   it('emits task.started for agent tasks', () => {
-    const { agent, manager, records } = createAgentTaskService();
+    const { agent, manager } = createAgentTaskService();
     const taskId = manager.registerTask(
       agentTask(new Promise(() => {}), 'agent task'),
     );
@@ -345,16 +335,11 @@ describe('AgentTaskService — event emission', () => {
         }),
       }),
     );
-    expect(records).toContainEqual({
-      event: 'background_task_created',
-      properties: { agent_id: 'main', task_id: taskId, kind: 'agent' },
-    });
   });
 
-  it('emits task.terminated and telemetry on natural exit', async () => {
-    const { agent, manager, records } = createAgentTaskService();
+  it('emits task.terminated on natural exit', async () => {
+    const { agent, manager } = createAgentTaskService();
     const taskId = registerProcess(manager, immediateProcess(0), 'echo', 'done');
-    records.length = 0;
 
     await manager.wait(taskId);
 
@@ -367,40 +352,6 @@ describe('AgentTaskService — event emission', () => {
         }),
       }),
     );
-    expect(records).toContainEqual({
-      event: 'background_task_completed',
-      properties: expect.objectContaining({
-        agent_id: 'main',
-        task_id: taskId,
-        kind: 'process',
-        duration_ms: expect.any(Number),
-        status: 'completed',
-      }),
-    });
-  });
-
-  it('tracks failed and timed-out terminal statuses', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { manager, records } = createAgentTaskService();
-    const failedId = registerProcess(manager, immediateProcess(1), 'false', 'failed');
-    const timedOutId = manager.registerTask(
-      agentTask(new Promise(() => {}), 'slow agent', { timeoutMs: 1 }),
-    );
-    records.length = 0;
-
-    await manager.wait(failedId);
-    const timedOut = manager.wait(timedOutId);
-    await vi.advanceTimersByTimeAsync(5_010);
-    await timedOut;
-
-    expect(records).toContainEqual({
-      event: 'background_task_completed',
-      properties: expect.objectContaining({ agent_id: 'main', kind: 'process', status: 'failed' }),
-    });
-    expect(records).toContainEqual({
-      event: 'background_task_completed',
-      properties: expect.objectContaining({ agent_id: 'main', kind: 'agent', status: 'timed_out' }),
-    });
   });
 
   it('emits task.terminated on stop', async () => {

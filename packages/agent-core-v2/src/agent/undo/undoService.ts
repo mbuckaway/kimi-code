@@ -24,7 +24,6 @@ import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { IEventService } from '#/app/event/event';
 import { AgentEvent2 } from '#/app/event/event2';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { ErrorCodes, Error2 } from '#/errors';
 import { MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
@@ -68,7 +67,6 @@ export class AgentConversationUndoService
     @ISessionContext private readonly session: ISessionContext,
     @ISessionMetadata private readonly metadata: ISessionMetadata,
     @IEventService private readonly eventService: IEventService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
     @IAgentStateService private readonly agentState: IAgentStateService,
     @ILogService private readonly log: ILogService,
@@ -118,8 +116,7 @@ export class AgentConversationUndoService
       await this.reconcileParticipants();
       await this.flushAfterCommit('state reconciliation');
       await this.reconcileLastPromptSafely();
-      this.telemetry.track2('conversation_undo', { count: turns });
-      await this.dispatcher.dispatch(
+            await this.dispatcher.dispatch(
         new ContextUndone({ agentId: this.agentCtx.agentId, turns, fromTurnId }),
       );
       return turns;

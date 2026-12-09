@@ -2,7 +2,7 @@
  * Error codes for Kimi Core's public error protocol.
  *
  * `ErrorCodes` is the source of truth for every code Kimi Core may emit.
- * Downstream consumers (SDK, RPC clients, telemetry, agent-facing docs)
+ * Downstream consumers (SDK, RPC clients, agent-facing docs)
  * should depend on these string values rather than on class identity.
  *
  * Codes follow `domain.reason`. Adding a code is a minor change; renaming

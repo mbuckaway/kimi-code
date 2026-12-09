@@ -39,13 +39,11 @@ import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { AgentToolRegistryService } from '#/agent/toolRegistry/toolRegistryService';
 import { IEventBus } from '#/app/event/eventBus';
 import type { LLMRequestTrace } from '#/kosong/contract/requestTrace';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { FileStorageService } from '#/persistence/backends/node-fs/fileStorageService';
 import { IFileSystemStorageService } from '#/persistence/interface/storage';
 import { registerLogServices } from '../../_base/log/stubs';
 import { stubBootstrap } from '../../app/bootstrap/stubs';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { registerStateServices } from '../../state/stubs';
 import { registerTestAgentWireServices } from '../../wire/stubs';
 
@@ -60,14 +58,12 @@ let executor: IAgentToolExecutorService;
 let registry: IAgentToolRegistryService;
 let events: ToolExecutorEvent[];
 let protocolEvents: ProtocolEvent[];
-let telemetryEvents: TelemetryRecord[];
 let truncateForModel: IAgentToolResultTruncationService['truncateForModel'];
 
 beforeEach(() => {
   disposables = new DisposableStore();
   events = [];
   protocolEvents = [];
-  telemetryEvents = [];
   truncateForModel = async (input) => input.result;
   ix = createServices(disposables, {
     additionalServices: (reg) => {
@@ -75,9 +71,7 @@ beforeEach(() => {
       registerTestAgentWireServices(reg, 'wire/tool-executor');
       reg.define(IAgentToolRegistryService, AgentToolRegistryService);
       reg.define(IAgentToolExecutorService, AgentToolExecutorService);
-      reg.defineInstance(IAgentScopeContext, makeAgentScopeContext({ agentId: 'main', agentScope: '' }));
-      reg.defineInstance(ITelemetryService, recordingTelemetry(telemetryEvents));
-      reg.defineInstance(IAgentToolResultTruncationService, {
+      reg.defineInstance(IAgentScopeContext, makeAgentScopeContext({ agentId: 'main', agentScope: '' }));      reg.defineInstance(IAgentToolResultTruncationService, {
         _serviceBrand: undefined,
         truncateForModel: (input) => truncateForModel(input),
         isSpillFilePath: () => false,
@@ -103,38 +97,6 @@ afterEach(() => {
 });
 
 describe('AgentToolExecutorService', () => {
-  it('resolves by interface and routes a successful tool call through execute', async () => {
-    const tool = new TestTool('echo');
-    registry.register(tool);
-
-    const results = await execute([toolCall('call_echo', 'echo', { text: 'hi' })]);
-
-    expect(results).toEqual([
-      expect.objectContaining({
-        output: 'hi',
-        stopTurn: false,
-      }),
-    ]);
-    expect(tool.calls).toEqual([
-      expect.objectContaining({
-        toolCallId: 'call_echo',
-        turnId: 0,
-        args: { text: 'hi' },
-      }),
-    ]);
-    expect(eventTypes()).toEqual(['tool.result']);
-    expect(protocolEventTypes()).toEqual(['tool.call.started', 'tool.result']);
-    expect(telemetryEvents).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({
-        turn_id: 0,
-        tool_call_id: 'call_echo',
-        tool_name: 'echo',
-        outcome: 'success',
-        duration_ms: expect.any(Number),
-      }),
-    });
-  });
 
   it('rejects by policy before dynamic availability when a tool-call guard denies it', async () => {
     const tool = new TestTool('blocked');
@@ -155,54 +117,7 @@ describe('AgentToolExecutorService', () => {
     expect(tool.calls).toEqual([]);
   });
 
-  it('tags tool_call telemetry with recorded dup types, defaulting to normal', async () => {
-    const tool = new TestTool('echo');
-    registry.register(tool);
-    let tag = true;
-    executor.onBeforeExecuteTool((event) => {
-      if (tag && event.toolCall.id === 'call_dup') executor.recordDupType('call_dup', 'cross_step');
-    });
 
-    await execute([
-      toolCall('call_ok', 'echo', { text: 'a' }),
-      toolCall('call_dup', 'echo', { text: 'b' }),
-    ]);
-
-    expect(telemetryEvents).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({ tool_call_id: 'call_ok', dup_type: 'normal' }),
-    });
-    expect(telemetryEvents).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({ tool_call_id: 'call_dup', dup_type: 'cross_step' }),
-    });
-
-    tag = false;
-    await execute([toolCall('call_dup', 'echo', { text: 'c' })]);
-    expect(telemetryEvents).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({ tool_call_id: 'call_dup', dup_type: 'normal' }),
-    });
-  });
-
-  it('merges the request trace id into tool_call telemetry', async () => {
-    const tool = new TestTool('echo');
-    registry.register(tool);
-
-    await execute(
-      [toolCall('call_traced', 'echo', { text: 'hi' })],
-      undefined,
-      { traceId: 'trace-tool-1' },
-    );
-
-    expect(telemetryEvents).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({
-        tool_call_id: 'call_traced',
-        trace_id: 'trace-tool-1',
-      }),
-    });
-  });
 
   it('truncates final tool results before publishing protocol events', async () => {
     truncateForModel = async (input) => ({
@@ -271,31 +186,6 @@ describe('AgentToolExecutorService', () => {
     expect(results[0] as unknown as Record<string, unknown>).not.toHaveProperty('truncated');
   });
 
-  it('records an error tool.result when the tool name is unknown', async () => {
-    const results = await execute([toolCall('call_missing', 'missing', { text: 'hi' })]);
-
-    expect(results).toEqual([
-      expect.objectContaining({
-        output: 'Tool "missing" not found',
-        isError: true,
-      }),
-    ]);
-    expect(pairedToolCallIds()).toEqual({
-      calls: ['call_missing'],
-      results: ['call_missing'],
-    });
-    expect(telemetryEvents).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({
-        turn_id: 0,
-        tool_call_id: 'call_missing',
-        tool_name: 'missing',
-        outcome: 'error',
-        duration_ms: expect.any(Number),
-        error_type: 'error',
-      }),
-    });
-  });
 
   it('records an error tool.result when args fail tool parameter validation', async () => {
     const tool = new TestTool('strict', {

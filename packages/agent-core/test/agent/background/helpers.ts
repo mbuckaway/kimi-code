@@ -15,7 +15,6 @@ export interface FakeBackgroundAgent {
   emitEvent: ReturnType<typeof vi.fn>;
   emittedEvents: AgentEvent[];
   kimiConfig?: { background?: { maxRunningTasks?: number } };
-  telemetry: { track: ReturnType<typeof vi.fn> };
   context: { appendUserMessage: ReturnType<typeof vi.fn> };
   turn: { steer: ReturnType<typeof vi.fn> };
   hooks?: { fireAndForgetTrigger: ReturnType<typeof vi.fn> };
@@ -42,7 +41,6 @@ export function createBackgroundManager(options: {
       options.maxRunningTasks === undefined
         ? undefined
         : { background: { maxRunningTasks: options.maxRunningTasks } },
-    telemetry: { track: vi.fn() },
     context: { appendUserMessage: vi.fn() },
     turn: { steer: vi.fn() },
     hooks: options.hooks,

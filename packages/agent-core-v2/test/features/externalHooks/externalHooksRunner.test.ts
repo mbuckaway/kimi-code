@@ -277,10 +277,10 @@ describe('ExternalHooksRunnerService', () => {
       [{ event: 'PreToolUse', matcher: 'Read', command: nodeCommand('process.exit(2);'), timeout: 5 }],
       {
         onTriggered: () => {
-          throw new Error('trigger telemetry failed');
+          throw new Error('trigger callback failed');
         },
         onResolved: () => {
-          throw new Error('resolve telemetry failed');
+          throw new Error('resolve callback failed');
         },
       },
     );

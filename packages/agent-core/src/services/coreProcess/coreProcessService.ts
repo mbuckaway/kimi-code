@@ -7,7 +7,6 @@ import type { ImageLimits } from '../../tools/support/image-limits';
 import { Disposable, registerSingleton, SyncDescriptor } from '../../di';
 import type { CoreAPI, CoreRPC, SDKAPI } from '../../rpc';
 import type { OAuthTokenProviderResolver } from '../../session/provider-manager';
-import { noopTelemetryClient, type TelemetryClient } from '../../telemetry';
 import {
   createKimiDefaultHeaders,
   type KimiHostIdentity,
@@ -35,8 +34,6 @@ export class CoreProcessService extends Disposable implements ICoreProcessServic
   public readonly rpc: CoreRPC;
 
   public readonly kimiRequestHeaders: Record<string, string> | undefined;
-
-  public readonly telemetry: TelemetryClient;
 
   /** The core's owner-scoped [image] limits; see ICoreProcessService. */
   public get imageLimits(): ImageLimits {
@@ -111,7 +108,6 @@ export class CoreProcessService extends Disposable implements ICoreProcessServic
     this.kimiRequestHeaders =
       options.kimiRequestHeaders ??
       CoreProcessService._defaultKimiRequestHeaders(env.homeDir, options.identity);
-    this.telemetry = options.telemetry ?? noopTelemetryClient;
 
     // `appVersion` flows into Session records (`app_version`) and tool
     // call ctx. Prefer explicit > identity.version so callers can pin

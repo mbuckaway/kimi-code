@@ -24,8 +24,6 @@ import {
   type GetResult,
   type IFileService,
   type ISessionMediaStore,
-  type ImageCompressionTelemetry,
-  type ITelemetryService,
   type PromptFileAttachment,
 } from '@moonshot-ai/agent-core-v2';
 import { sniffMediaFromMagic } from '@moonshot-ai/agent-core-v2/agent/media/file-type';
@@ -119,7 +117,6 @@ export function contentToCoreParts(content: WireContent): ContentPart[] {
 export interface ResolvePromptMediaOptions {
   readonly resolveOriginalsDir?: () => Promise<string | undefined>;
   readonly resolveAttachmentsDir?: () => Promise<string | undefined>;
-  readonly telemetry?: ITelemetryService;
 }
 
 export interface PromptMediaPreparation {
@@ -162,8 +159,6 @@ export async function resolvePromptMediaFiles(
     }
     return attachmentsDir ?? cacheDir;
   };
-  const telemetryFor = (source: string): ImageCompressionTelemetry | undefined =>
-    options.telemetry === undefined ? undefined : { client: options.telemetry, source };
   const attachments: PromptFileAttachment[] = [];
   const content: WireContent = [];
   try {
@@ -194,9 +189,7 @@ export async function resolvePromptMediaFiles(
           continue;
         }
         const canonicalMime = normalizeImageMime(effectiveMime);
-        const compressed = await compressBase64ForModel(part.source.data, canonicalMime, {
-          telemetry: telemetryFor('prompt_inline'),
-        });
+        const compressed = await compressBase64ForModel(part.source.data, canonicalMime);
         if (compressed.changed) {
           const dir = await resolveOriginalsDir();
           const originalPath = await persistOriginalImage(
@@ -306,9 +299,7 @@ export async function resolvePromptMediaFiles(
           continue;
         }
         mediaType = normalizeImageMime(mediaType);
-        const compressed = await compressImageForModel(data, mediaType, {
-          telemetry: telemetryFor('prompt_file'),
-        });
+        const compressed = await compressImageForModel(data, mediaType);
         if (compressed.changed) {
           content.push({
             type: 'text',
@@ -400,9 +391,7 @@ export async function resolvePromptMediaFiles(
           continue;
         }
         mediaType = normalizeImageMime(mediaType);
-        const compressed = await compressImageForModel(data, mediaType, {
-          telemetry: telemetryFor('prompt_file'),
-        });
+        const compressed = await compressImageForModel(data, mediaType);
         if (compressed.changed) {
           const dir = await resolveOriginalsDir();
           const originalPath = await persistOriginalImage(data, mediaType, { dir });

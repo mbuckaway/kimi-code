@@ -23,7 +23,6 @@ import {
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { AgentToolRegistryService } from '#/agent/toolRegistry/toolRegistryService';
 import { IEventBus } from '#/app/event/eventBus';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import type { PathClass } from '#/_base/execEnv/environmentProbe';
 import {
   PathSecurityError,
@@ -47,7 +46,6 @@ import { IAgentRuntimeService } from '#/agent/runtimeBinding/agentRuntime';
 import { FakeRuntime } from '#/runtime/fakeRuntime';
 import { ensureRgPath } from '#/os/backends/node-local/tools/rgLocator';
 import { stubWorkspaceContext } from '../../../../session/workspaceContext/stub-workspace-context';
-import { recordingTelemetry, type TelemetryRecord } from '../../../../app/telemetry/stubs';
 import { registerStateServices } from '../../../../state/stubs';
 
 vi.mock('#/os/backends/node-local/tools/rgLocator', () => ({
@@ -175,7 +173,6 @@ class GrepTool extends ProductionGrepTool {
   constructor(
     kaos: FakeKaos,
     workspaceConfig: WorkspaceConfig,
-    telemetry: ITelemetryService = noopTelemetryService,
   ) {
     const environment = createTestEnv(kaos);
     const backend = Object.assign(
@@ -199,7 +196,6 @@ class GrepTool extends ProductionGrepTool {
     super(
       runtime,
       stubWorkspaceContext(workspaceConfig.workspaceDir, workspaceConfig.additionalDirs),
-      telemetry,
     );
   }
 }
@@ -351,9 +347,7 @@ describe('GrepTool', () => {
             inspect: () => runtime,
             acquire: () => ({ runtime, track: (resource) => resource, dispose: () => {} }),
           });
-          reg.defineInstance(ISessionWorkspaceContext, stubWorkspaceContext('/workspace'));
-          reg.defineInstance(ITelemetryService, noopTelemetryService);
-          reg.defineInstance(ISessionSkillCatalog, {
+          reg.defineInstance(ISessionWorkspaceContext, stubWorkspaceContext('/workspace'));          reg.defineInstance(ISessionSkillCatalog, {
             _serviceBrand: undefined,
             catalog: { getSkillRoots: () => [] },
           } as unknown as ISessionSkillCatalog);
@@ -1594,26 +1588,6 @@ describe('GrepTool', () => {
 
     expect(result).toEqual({ isError: true, output: 'rg unavailable: download failed' });
     expect(exec).not.toHaveBeenCalled();
-  });
-
-  it('tracks when grep uses a non-system ripgrep fallback', async () => {
-    vi.mocked(ensureRgPath).mockResolvedValueOnce({
-      path: '/mock/rg',
-      source: 'share-bin-downloaded',
-    });
-    const records: TelemetryRecord[] = [];
-    const exec = vi.fn().mockResolvedValue(processWithOutput('/workspace/src/a.ts\n'));
-    const tool = new GrepTool(createFakeKaos({ exec }), workspace, recordingTelemetry(records));
-
-    const result = await executeTool(tool, context({ pattern: 'hit' }));
-
-    expect(result.isError).not.toBe(true);
-    expect(records).toEqual([
-      {
-        event: 'grep_tool_rg_fallback',
-        properties: { source: 'share-bin-downloaded', outcome: 'resolved' },
-      },
-    ]);
   });
 
   it('returns an install hint when spawning the resolved ripgrep path hits ENOENT', async () => {

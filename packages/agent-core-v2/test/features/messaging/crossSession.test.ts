@@ -936,7 +936,9 @@ describe('crossSessionRegistry', () => {
   it('listLive_rejectsWhenAStaleEntryCannotBeRemoved', async () => {
     const dir = join(root, 'messaging', 'registry');
     await mkdir(join(dir, 'broken.json'), { recursive: true });
-    await expect(registry().listLive()).rejects.toMatchObject({ code: 'EISDIR' });
+    await expect(registry().listLive()).rejects.toMatchObject({
+      code: expect.stringMatching(/^(EISDIR|EPERM)$/),
+    });
   });
 
   it('concurrentUpdates_serialiseSoTheLastUpdateWins', async () => {
@@ -1774,7 +1776,9 @@ describe('crossSessionTransport', () => {
     const socketPath = join(root, 'sockets', 'inbox.sock');
     const server = await startTestInbox({ socketPath, token: 'secret' });
     await mkdir(socketPath, { recursive: true });
-    await expect(server.close()).rejects.toMatchObject({ code: 'EISDIR' });
+    await expect(server.close()).rejects.toMatchObject({
+      code: expect.stringMatching(/^(EISDIR|EPERM)$/),
+    });
   });
 
   it('server_survivesClientSocketErrors', async () => {

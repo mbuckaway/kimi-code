@@ -16,10 +16,8 @@ import {
   createTestAgent,
   llmGenerateServices,
   logServices,
-  telemetryServices,
   type TestAgentContext,
 } from '../../harness';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 
 interface CapturedLogEntry {
   readonly level: 'error' | 'warn' | 'info' | 'debug';
@@ -384,72 +382,7 @@ describe('LLMRequester service migration coverage', () => {
       expect(calls).toBe(1);
     });
 
-    it('tracks api_error with the v1 wire shape (model id, alias, protocol, status code)', async () => {
-      const records: TelemetryRecord[] = [];
-      ctx = createTestAgent(
-        llmGenerateServices(async () => {
-          throw new APIStatusError(429, 'rate limited');
-        }),
-        telemetryServices(recordingTelemetry(records)),
-      );
-      const llmRequester = ctx.get(IAgentLLMRequesterService);
 
-      await expect(llmRequester.request()).rejects.toMatchObject({
-        name: 'APIStatusError',
-      });
-
-      expect(records).toContainEqual({
-        event: 'api_error',
-        properties: expect.objectContaining({
-          error_type: 'rate_limit',
-          agent_id: 'main',
-          model: 'mock-model',
-          alias: 'mock-model',
-          provider_type: 'kimi',
-          protocol: 'openai',
-          retryable: expect.any(Boolean),
-          duration_ms: expect.any(Number),
-          status_code: 429,
-        }),
-      });
-    });
-
-    it('tags api_error with turn_id and request_kind from the request source', async () => {
-      const records: TelemetryRecord[] = [];
-      ctx = createTestAgent(
-        llmGenerateServices(async () => {
-          throw new APIConnectionError('terminated');
-        }),
-        telemetryServices(recordingTelemetry(records)),
-      );
-      const llmRequester = ctx.get(IAgentLLMRequesterService);
-
-      await expect(
-        llmRequester.request({ source: { type: 'turn', turnId: 3, step: 1 } }),
-      ).rejects.toMatchObject({ name: 'APIConnectionError' });
-      await expect(
-        llmRequester.request({
-          source: { type: 'operation', turnId: 7, requestKind: 'full_compaction' },
-        }),
-      ).rejects.toMatchObject({ name: 'APIConnectionError' });
-
-      expect(records).toContainEqual({
-        event: 'api_error',
-        properties: expect.objectContaining({
-          error_type: 'network',
-          turn_id: 3,
-          request_kind: 'turn',
-        }),
-      });
-      expect(records).toContainEqual({
-        event: 'api_error',
-        properties: expect.objectContaining({
-          error_type: 'network',
-          turn_id: 7,
-          request_kind: 'full_compaction',
-        }),
-      });
-    });
   });
 
   describe('request timing and budget', () => {

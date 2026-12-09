@@ -1,22 +1,15 @@
-import {
-  setCrashPhase,
-  setTelemetryContext,
-  shutdownTelemetry,
-  track,
-  withTelemetryContext,
-} from '@moonshot-ai/kimi-telemetry';
 import chalk from 'chalk';
 import {
   createKimiHarness,
   log,
+  resolveKimiHome,
   type Event,
   type GoalSnapshot,
   type SessionStatus,
-  type TelemetryClient,
 } from '@moonshot-ai/kimi-code-sdk';
 import { resolve } from 'pathe';
 
-import { CLI_SHUTDOWN_TIMEOUT_MS, PROMPT_CLEANUP_TIMEOUT_MS } from '#/constant/app';
+import { PROMPT_CLEANUP_TIMEOUT_MS } from '#/constant/app';
 
 import { resolveAgentProfileSelection } from './agent-selection';
 import { isKimiV2Enabled } from './experimental-v2';
@@ -32,7 +25,6 @@ import {
 } from './goal-prompt';
 import type { PromptHarness, PromptSession } from './prompt-session';
 import { PromptJsonWriter, PromptTranscriptWriter, writeResumeHint } from './prompt-render';
-import { createCliTelemetryBootstrap, initializeCliTelemetry } from './telemetry';
 import { createKimiCodeHostIdentity } from './version';
 
 /**
@@ -47,11 +39,11 @@ import { createKimiCodeHostIdentity } from './version';
  *
  * Used to bound shutdown so a wedged cleanup step can't keep a completed
  * headless run alive, without silently swallowing a cleanup that fails fast. The
- * timer stays ref'd so a cleanup step that suspends on an unref'd handle (e.g.
- * telemetry's retry backoff when the network is blocked) can't drain the event
- * loop and exit 0 before the rejection propagates — the timer keeps the loop
- * alive until it fires, then gives the rejection a chance to surface. A wedged
- * cleanup is still bounded by `timeoutMs`, so this can't hang the run forever.
+ * timer stays ref'd so a cleanup step that suspends on an unref'd handle can't
+ * drain the event loop and exit 0 before the rejection propagates — the timer
+ * keeps the loop alive until it fires, then gives the rejection a chance to
+ * surface. A wedged cleanup is still bounded by `timeoutMs`, so this can't hang
+ * the run forever.
  */
 export async function raceWithTimeout(promise: Promise<void>, timeoutMs: number): Promise<void> {
   let timedOut = false;
@@ -110,32 +102,16 @@ export async function runPrompt(
     return;
   }
 
-  const startedAt = Date.now();
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   const promptProcess = io.process ?? process;
   const outputFormat = resolveOutputFormat(opts);
   const workDir = process.cwd();
-  const telemetryBootstrap = createCliTelemetryBootstrap();
-  const telemetryClient: TelemetryClient = {
-    track,
-    withContext: withTelemetryContext,
-    setContext: setTelemetryContext,
-  };
   const harness = await createPromptHarness({
-    homeDir: telemetryBootstrap.homeDir,
+    homeDir: resolveKimiHome(),
     identity: createKimiCodeHostIdentity(version),
     uiMode: PROMPT_UI_MODE,
     skillDirs: opts.skillsDirs,
-    telemetry: telemetryClient,
-    onOAuthRefresh: (outcome) => {
-      if (outcome.success) {
-        track('oauth_refresh', { outcome: 'success' });
-        return;
-      }
-      track('oauth_refresh', { outcome: 'error', reason: outcome.reason });
-    },
-    sessionStartedProperties: { yolo: false, plan: false, afk: true },
   });
   log.info('kimi-code starting', {
     version,
@@ -150,11 +126,9 @@ export async function runPrompt(
   const cleanupPromptRun = async (): Promise<void> => {
     const pending = (cleanupPromise ??= (async () => {
       removeTerminationCleanup?.();
-      setCrashPhase('shutdown');
       try {
         await restorePromptSessionPermission();
       } finally {
-        await shutdownTelemetry({ timeoutMs: CLI_SHUTDOWN_TIMEOUT_MS });
         await harness.close();
       }
     })());
@@ -173,29 +147,17 @@ export async function runPrompt(
     for (const warning of (await harness.getConfigDiagnostics()).warnings) {
       stderr.write(`Warning: ${warning}\n`);
     }
-    const { session, restorePermission, telemetryModel, goalModel } =
-      await resolvePromptSession(
-        harness,
-        opts,
-        workDir,
-        config.defaultModel,
-        stderr,
-        (restorePermission) => {
-          restorePromptSessionPermission = restorePermission;
-        },
-      );
-    restorePromptSessionPermission = restorePermission;
-
-    initializeCliTelemetry({
+    const { session, restorePermission, goalModel } = await resolvePromptSession(
       harness,
-      bootstrap: telemetryBootstrap,
-      config,
-      version,
-      uiMode: PROMPT_UI_MODE,
-      model: telemetryModel,
-      sessionId: session.id,
-    });
-    setCrashPhase('runtime');
+      opts,
+      workDir,
+      config.defaultModel,
+      stderr,
+      (restorePermission) => {
+        restorePromptSessionPermission = restorePermission;
+      },
+    );
+    restorePromptSessionPermission = restorePermission;
 
     // Headless goal mode: `kimi -p "/goal <objective>"`. The goal driver keeps
     // the turn-run alive across continuation turns, so the normal prompt-turn
@@ -214,10 +176,6 @@ export async function runPrompt(
       );
     }
     writeResumeHint(session.id, outputFormat, stdout, stderr);
-
-    withTelemetryContext({ sessionId: session.id }).track('exit', {
-      duration_ms: Date.now() - startedAt,
-    });
   } finally {
     await cleanupPromptRun();
   }
@@ -285,7 +243,6 @@ interface ResolvedPromptSession {
   readonly session: PromptSession;
   readonly resumed: boolean;
   readonly restorePermission: () => Promise<void>;
-  readonly telemetryModel?: string;
   readonly goalModel?: string;
 }
 
@@ -335,7 +292,6 @@ async function resolvePromptSession(
       session,
       resumed: true,
       restorePermission,
-      telemetryModel: configuredModel(opts.model, status.model, defaultModel),
       goalModel: configuredModel(opts.model, status.model),
     };
   }
@@ -362,7 +318,6 @@ async function resolvePromptSession(
         session,
         resumed: true,
         restorePermission,
-        telemetryModel: configuredModel(opts.model, status.model, defaultModel),
         goalModel: configuredModel(opts.model, status.model),
       };
     }
@@ -385,7 +340,6 @@ async function resolvePromptSession(
     session,
     resumed: false,
     restorePermission: async () => {},
-    telemetryModel: model,
     goalModel: model,
   };
 }

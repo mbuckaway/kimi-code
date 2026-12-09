@@ -55,13 +55,11 @@ import {
   execEnvServices,
   permissionModeServices,
   sessionService,
-  telemetryServices,
   wireRecordPersistenceServices,
   type TestAgentContext,
   type TestAgentOptions,
   type TestAgentServiceOverride,
 } from '../../harness';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubFlag } from '../../app/flag/stubs';
 import { IFlagService } from '#/app/flag/flag';
 import { ISessionToolPolicyGate } from '#/session/sessionToolPolicyGate/sessionToolPolicyGate';
@@ -312,15 +310,12 @@ describe('AgentGoalService', () => {
   let goals: GoalServiceTestManager;
   let records: WireRecord[];
   let events: GoalUpdated[];
-  let telemetry: TelemetryRecord[];
 
   beforeEach(() => {
     const persistence = new InMemoryWireRecordPersistence();
-    telemetry = [];
     events = [];
     ctx = createTestAgent(
       wireRecordPersistenceServices(persistence),
-      telemetryServices(recordingTelemetry(telemetry)),
     );
     context = ctx.get(IAgentContextMemoryService);
     goals = ctx.resolve(AgentGoal) as GoalServiceTestManager;
@@ -600,30 +595,6 @@ describe('AgentGoalService', () => {
       });
     });
 
-    it('tracks telemetry without goal text', async () => {
-      await goals.createGoal({ objective: 'private objective', replace: true });
-      await goals.setBudgetLimits({ budgetLimits: { tokenBudget: 100 } }, 'model');
-      await goals.incrementTurn();
-      await goals.pauseGoal({ reason: 'private pause reason' });
-      await goals.resumeGoal();
-      await goals.markComplete({ reason: 'private completion reason' }, 'model');
-
-      expect(telemetry.map((record) => record.event)).toEqual([
-        'goal_created',
-        'goal_budget_set',
-        'goal_continued',
-        'goal_status_changed',
-        'goal_status_changed',
-        'goal_status_changed',
-        'goal_cleared',
-      ]);
-      expect(telemetry[0]?.properties).toEqual({ agent_id: 'main', actor: 'user', replace: true });
-      expect(telemetry[1]?.properties).toMatchObject({ actor: 'model', has_token_budget: true });
-      expect(telemetry[3]?.properties).toMatchObject({ status: 'paused', actor: 'user' });
-      expect(JSON.stringify(telemetry)).not.toContain('private objective');
-      expect(JSON.stringify(telemetry)).not.toContain('private pause reason');
-      expect(JSON.stringify(telemetry)).not.toContain('private completion reason');
-    });
   });
 
   describe('AgentGoalService records', () => {
@@ -705,7 +676,6 @@ describe('AgentGoalService', () => {
       const persistence = new InMemoryWireRecordPersistence();
       ctx = createUnrestoredTestAgent(
         wireRecordPersistenceServices(persistence),
-        telemetryServices(recordingTelemetry(telemetry)),
       );
       context = ctx.get(IAgentContextMemoryService);
       goals = ctx.resolve(AgentGoal) as GoalServiceTestManager;
@@ -2215,8 +2185,7 @@ describe('AgentGoalService mid-turn budget stop', () => {
   });
 
   it("runs the prompt as a normal turn when the goal's turn budget was reached at launch", async () => {
-    const telemetry: TelemetryRecord[] = [];
-    const ctx = createTestAgent(telemetryServices(recordingTelemetry(telemetry)));
+    const ctx = createTestAgent();
     try {
       ctx.configure();
       const goals = ctx.resolve(AgentGoal) as GoalServiceTestManager;
@@ -2224,7 +2193,6 @@ describe('AgentGoalService mid-turn budget stop', () => {
       await goals.setBudgetLimits({ budgetLimits: { turnBudget: 1 } }, 'model');
       await goals.incrementTurn();
       expect(goals.getGoal().goal?.status).toBe('active');
-      const telemetryAfterResume = telemetry.length;
 
       ctx.mockNextResponse({ type: 'text', text: 'Answering the prompt normally.' });
       await ctx.rpc.prompt({ input: [{ type: 'text', text: 'hello' }] });
@@ -2243,9 +2211,6 @@ describe('AgentGoalService mid-turn budget stop', () => {
       expect(goal?.status).toBe('blocked');
       expect(goal?.terminalReason).toBe('Blocked after goal budget reached: turn budget 1');
       expect(goal?.turnsUsed).toBe(1);
-      expect(
-        telemetry.slice(telemetryAfterResume).map((record) => record.event),
-      ).not.toContain('goal_continued');
       expect(
         ctx.allEvents.filter(
           (entry) => entry.type === '[rpc]' && entry.event === 'turn.started',

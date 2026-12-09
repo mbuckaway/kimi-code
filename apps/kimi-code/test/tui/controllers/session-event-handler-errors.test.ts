@@ -43,7 +43,6 @@ function makeHost() {
     showStatus,
     showNotice: vi.fn(),
     updateActivityPane: vi.fn(),
-    track: vi.fn(),
     mountEditorReplacement: vi.fn(),
     restoreEditor: vi.fn(),
     restoreInputText: vi.fn(),

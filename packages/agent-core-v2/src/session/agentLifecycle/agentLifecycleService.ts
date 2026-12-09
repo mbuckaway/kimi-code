@@ -43,7 +43,6 @@ import { IAgentPromptService } from '#/agent/prompt/prompt';
 import { IWireService } from '#/wire/wire';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { IEventDispatcher } from '#/state/eventDispatcher';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import {
   AgentRuntimeContributionPoint,
   AgentRuntimeOverrideContributionPoint,
@@ -99,7 +98,6 @@ export class AgentLifecycleService extends Disposable implements IAgentLifecycle
     @ISessionMetadata private readonly sessionMetadata: ISessionMetadata,
     @IBootstrapService private readonly bootstrap: IBootstrapService,
     @IConfigService private readonly config: IConfigService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @AgentRuntimeContributionPoint contributionView: CollectionView<AgentRuntimeContribution>,
     @AgentRuntimeOverrideContributionPoint overrideView: CollectionView<AgentRuntimeContribution>,
   ) {
@@ -231,7 +229,6 @@ export class AgentLifecycleService extends Disposable implements IAgentLifecycle
         {
           seeds: [
             [IAgentScopeContext, scopeContext],
-            [ITelemetryService, this.telemetry.withContext({ agent_id: agentId })],
             [IAgentRuntimeBindingSeed, {
               _serviceBrand: undefined,
               binding: { workspaceId: this.ctx.workspaceId, runtimeId: opts.runtimeId ?? 'local' },

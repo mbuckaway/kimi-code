@@ -790,7 +790,6 @@ function oauthHarness(rpc: OAuthRpc): KimiHarness {
     homeDir: '/tmp/kimi-sdk-mcp-oauth-home',
     configPath: '/tmp/kimi-sdk-mcp-oauth-home/config.toml',
     auth: {} as never,
-    telemetry: { track: () => undefined },
     ensureConfigFile: async () => undefined,
     onClose: async () => undefined,
   });

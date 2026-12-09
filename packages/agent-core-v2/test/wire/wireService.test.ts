@@ -6,7 +6,6 @@ import { TestInstantiationService } from '#/_base/di/test';
 import { resetUnexpectedErrorHandler, setUnexpectedErrorHandler } from '#/_base/errors/unexpectedError';
 import { ILogService } from '#/_base/log/log';
 import { IAgentBlobService } from '#/agent/blob/agentBlobService';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import type { ContentPart } from '#/kosong/contract/message';
 import { AppendLogStore } from '#/persistence/backends/node-fs/appendLogStore';
 import { InMemoryStorageService } from '#/persistence/backends/memory/inMemoryStorageService';
@@ -40,7 +39,6 @@ beforeEach(() => {
     log,
     storage,
     logger: noopLogger,
-    telemetry: noopTelemetryService,
   });
 });
 
@@ -394,7 +392,6 @@ describe('WireService corruption repair', () => {
 
   interface RepairCapture {
     readonly warnings: Array<{ message: string; payload?: unknown }>;
-    readonly events: Array<{ name: string; payload: unknown }>;
   }
 
   function wireWithCapture(key: string, capture: RepairCapture): IWireService {
@@ -409,18 +406,11 @@ describe('WireService corruption repair', () => {
       setLevel: () => {},
       flush: async () => {},
     };
-    const telemetry: ITelemetryService = {
-      ...noopTelemetryService,
-      track2: ((name: string, payload: unknown) => {
-        capture.events.push({ name, payload });
-      }) as ITelemetryService['track2'],
-    };
     const localIx = disposables.add(new TestInstantiationService());
     return registerTestAgentWire(localIx, testWireScope(SCOPE, key), {
       log,
       storage,
       logger,
-      telemetry,
     });
   }
 
@@ -510,7 +500,7 @@ describe('WireService corruption repair', () => {
   });
 
   it('reports a corrupted middle line through a warn log and the wire_repair event', async () => {
-    const capture: RepairCapture = { warnings: [], events: [] };
+    const capture: RepairCapture = { warnings: [] };
     const svc = wireWithCapture(KEY, capture);
     const prefix = `${currentMetadata()}\n${JSON.stringify({ type: 'wire.test.a', time: 1 })}\n`;
     const raw = `${prefix}GARBAGE\n${JSON.stringify({ type: 'wire.test.b', time: 2 })}\n`;
@@ -528,43 +518,30 @@ describe('WireService corruption repair', () => {
       outcome: 'repaired',
       droppedCount: 2,
       backupCreated: true,
-    });
-    expect(capture.events).toEqual([
-      {
-        name: 'wire_repair',
-        payload: {
-          kind: 'corrupted',
-          outcome: 'repaired',
-          dropped_count: 2,
-          backup_created: true,
-        },
-      },
-    ]);
-  });
+    });  });
 
   it('reports a torn tail as truncation through the wire_repair event', async () => {
-    const capture: RepairCapture = { warnings: [], events: [] };
+    const capture: RepairCapture = { warnings: [] };
     const svc = wireWithCapture(KEY, capture);
     const raw = `${currentMetadata()}\n${JSON.stringify({ type: 'wire.test.a' }).slice(0, 10)}`;
     await seedCorrupt(raw);
 
-    await collect(svc.readJournal());
-
-    expect(capture.events).toEqual([
-      {
-        name: 'wire_repair',
-        payload: {
-          kind: 'truncated',
-          outcome: 'repaired',
-          dropped_count: 1,
-          backup_created: true,
-        },
-      },
+    const yielded = await collect(svc.readJournal());
+    expect(yielded).toEqual([
+      { type: 'metadata', protocol_version: WIRE_PROTOCOL_VERSION, created_at: 1 },
     ]);
+    expect(capture.warnings).toHaveLength(1);
+    expect(capture.warnings[0]!.message).toBe('corrupted wire journal truncated to its valid prefix');
+    expect(capture.warnings[0]!.payload).toMatchObject({
+      reason: 'truncated',
+      outcome: 'repaired',
+      droppedCount: 1,
+      backupCreated: true,
+    });
   });
 
   it('keeps restoring from the valid prefix when the on-disk repair itself fails', async () => {
-    const capture: RepairCapture = { warnings: [], events: [] };
+    const capture: RepairCapture = { warnings: [] };
     const svc = wireWithCapture(KEY, capture);
     const prefix = `${currentMetadata()}\n`;
     const raw = `${prefix}GARBAGE\n`;
@@ -579,22 +556,10 @@ describe('WireService corruption repair', () => {
 
     expect(yielded).toEqual([
       { type: 'metadata', protocol_version: WIRE_PROTOCOL_VERSION, created_at: 1 },
-    ]);
-    expect(capture.events).toEqual([
-      {
-        name: 'wire_repair',
-        payload: {
-          kind: 'corrupted',
-          outcome: 'failed',
-          dropped_count: 1,
-          backup_created: true,
-        },
-      },
-    ]);
-  });
+    ]);  });
 
   it('retries a failed repair before the next append and heals the journal first', async () => {
-    const capture: RepairCapture = { warnings: [], events: [] };
+    const capture: RepairCapture = { warnings: [] };
     const svc = wireWithCapture(KEY, capture);
     const prefix = `${currentMetadata()}\n`;
     const raw = `${prefix}GARBAGE\n`;
@@ -615,31 +580,10 @@ describe('WireService corruption repair', () => {
     expect(await collect(svc.readJournal())).toEqual([
       { type: 'metadata', protocol_version: WIRE_PROTOCOL_VERSION, created_at: 1 },
       { type: 'wire.test.new', time: 7 },
-    ]);
-    expect(capture.events).toEqual([
-      {
-        name: 'wire_repair',
-        payload: {
-          kind: 'corrupted',
-          outcome: 'failed',
-          dropped_count: 1,
-          backup_created: true,
-        },
-      },
-      {
-        name: 'wire_repair',
-        payload: {
-          kind: 'corrupted',
-          outcome: 'repaired',
-          dropped_count: 1,
-          backup_created: false,
-        },
-      },
-    ]);
-  });
+    ]);  });
 
   it('refuses to append behind the corrupted tail while a failed repair keeps failing', async () => {
-    const capture: RepairCapture = { warnings: [], events: [] };
+    const capture: RepairCapture = { warnings: [] };
     const svc = wireWithCapture(KEY, capture);
     const prefix = `${currentMetadata()}\n`;
     const raw = `${prefix}GARBAGE\n`;
@@ -660,34 +604,13 @@ describe('WireService corruption repair', () => {
       expect(await rawBytes()).toBe(raw);
       expect(unexpected).toHaveLength(1);
       expect(unexpected[0]).toBeInstanceOf(WireError);
-      expect((unexpected[0] as WireError).code).toBe(WireErrors.codes.RECORDS_WRITE_FAILED);
-      expect(capture.events).toEqual([
-        {
-          name: 'wire_repair',
-          payload: {
-            kind: 'corrupted',
-            outcome: 'failed',
-            dropped_count: 1,
-            backup_created: true,
-          },
-        },
-        {
-          name: 'wire_repair',
-          payload: {
-            kind: 'corrupted',
-            outcome: 'failed',
-            dropped_count: 1,
-            backup_created: false,
-          },
-        },
-      ]);
-    } finally {
+      expect((unexpected[0] as WireError).code).toBe(WireErrors.codes.RECORDS_WRITE_FAILED);    } finally {
       resetUnexpectedErrorHandler();
     }
   });
 
   it('surfaces the discarded record to flush callers when the repair never reaches the rewrite', async () => {
-    const capture: RepairCapture = { warnings: [], events: [] };
+    const capture: RepairCapture = { warnings: [] };
     const svc = wireWithCapture(KEY, capture);
     const prefix = `${currentMetadata()}\n`;
     const raw = `${prefix}GARBAGE\n`;
@@ -708,28 +631,7 @@ describe('WireService corruption repair', () => {
       expect(await rawBytes()).toBe(raw);
       expect(unexpected).toHaveLength(1);
       expect(unexpected[0]).toBeInstanceOf(WireError);
-      expect((unexpected[0] as WireError).code).toBe(WireErrors.codes.RECORDS_WRITE_FAILED);
-      expect(capture.events).toEqual([
-        {
-          name: 'wire_repair',
-          payload: {
-            kind: 'corrupted',
-            outcome: 'failed',
-            dropped_count: 1,
-            backup_created: false,
-          },
-        },
-        {
-          name: 'wire_repair',
-          payload: {
-            kind: 'corrupted',
-            outcome: 'failed',
-            dropped_count: 1,
-            backup_created: false,
-          },
-        },
-      ]);
-    } finally {
+      expect((unexpected[0] as WireError).code).toBe(WireErrors.codes.RECORDS_WRITE_FAILED);    } finally {
       resetUnexpectedErrorHandler();
     }
   });

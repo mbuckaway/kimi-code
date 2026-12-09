@@ -58,7 +58,7 @@ Do not name Services after a scope or a god-object-shaped concept:
 - ❌ `IAgentEntityService`
 - ❌ `IAgentDataService`
 - ❌ `ISessionEntityService`
-- ❌ `ITurnEntityService` that bundles context, tools, permissions, and telemetry
+- ❌ `ITurnEntityService` that bundles context, tools, and permissions
 
 Name Services after the real owning domain:
 
@@ -168,7 +168,6 @@ Entity-service conclusion for `agent`:
 | Tool execution | `toolExecutor` / `tool` |
 | Permission decisions | `permission` |
 | External hook policy | `externalHooks` |
-| Telemetry pipeline | `telemetry` |
 | Event transport | `eventSink` |
 
 Entity-service conclusion for `turn`:

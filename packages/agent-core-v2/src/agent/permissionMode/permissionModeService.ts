@@ -6,7 +6,6 @@ import { Emitter, type Event } from '#/_base/event';
 import { PermissionModeInjection } from '#/agent/permissionMode/injection/permissionModeInjection';
 import { activateReminderWhenReady } from '#/features/reminder/internal/reminderActivation';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import {
   IAgentLifecycleService,
   MAIN_AGENT_ID,
@@ -30,7 +29,6 @@ export class AgentPermissionModeService extends Service implements IAgentPermiss
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
     @IAgentScopeContext private readonly scopeContext: IAgentScopeContext,
     @IAgentLifecycleService private readonly agentLifecycle: IAgentLifecycleService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentStateService private readonly agentState: IAgentStateService,
   ) {
     super();
@@ -66,12 +64,10 @@ export class AgentPermissionModeService extends Service implements IAgentPermiss
     }
     const yoloEnabled = this.mode === 'yolo';
     if (yoloEnabled !== wasYolo) {
-      this.telemetry.track2('yolo_toggle', { enabled: yoloEnabled });
-    }
+          }
     const afkEnabled = this.mode === 'auto';
     if (afkEnabled !== wasAuto) {
-      this.telemetry.track2('afk_toggle', { enabled: afkEnabled });
-    }
+          }
   }
 }
 

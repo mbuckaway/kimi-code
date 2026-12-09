@@ -78,13 +78,6 @@ import {
 import { SessionAPIImpl } from '../session/rpc';
 import { normalizeWorkDir, SessionStore } from '../session/store/index';
 import { touchWorkspaceRegistry } from '../session/store/workspace-registry-file';
-import {
-  noopTelemetryClient,
-  withTelemetryContext,
-  withTelemetryProperties,
-  type TelemetryClient,
-  type TelemetryProperties,
-} from '../telemetry';
 import type { CoreRPCClient } from './client';
 import type {
   ActivateSkillPayload,
@@ -111,7 +104,6 @@ import type {
   CreateSessionPayload,
   DeleteSessionPayload,
   DetachBackgroundPayload,
-  ClientTelemetryInfo,
   EmptyPayload,
   EnterSupermoonPayload,
   EnterSwarmPayload,
@@ -216,7 +208,6 @@ export interface KimiCoreOptions {
    */
   readonly resolveWorkspaceId?: (workDir: string) => Promise<string | undefined>;
   readonly skillDirs?: readonly string[];
-  readonly telemetry?: TelemetryClient | undefined;
   readonly appVersion?: string;
   /**
    * Host UI mode (`'print'` for `kimi -p`, `'cli'` for the TUI, ...). When
@@ -231,7 +222,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
   readonly homeDir: string;
   readonly configPath: string;
   readonly sessions = new Map<string, Session>();
-  readonly telemetry: TelemetryClient;
 
   private kaos: Promise<Kaos> | undefined;
   private runtime: ToolServices | undefined;
@@ -279,7 +269,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
     this.kimiRequestHeaders = options.kimiRequestHeaders;
     this.resolveOAuthTokenProvider = options.resolveOAuthTokenProvider;
     this.skillDirs = options.skillDirs ?? [];
-    this.telemetry = options.telemetry ?? noopTelemetryClient;
     this.appVersion = options.appVersion;
     this.printMode = options.uiMode === 'print';
     ensureKimiHome(this.homeDir);
@@ -423,12 +412,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
       ...summary,
       metadata: options.metadata,
     };
-    const clientTelemetry = clientTelemetryProperties(options.client);
-    const sessionTelemetryBase = withTelemetryContext(this.telemetry, { sessionId: summary.id });
-    const sessionTelemetry =
-      Object.keys(clientTelemetry).length === 0
-        ? sessionTelemetryBase
-        : withTelemetryProperties(sessionTelemetryBase, clientTelemetry);
 
     await this.pluginsReady;
     const pluginSessionStarts = this.plugins.enabledSessionStarts();
@@ -461,7 +444,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
       mcpConfigResolver: (name) => this.resolveMcpRuntimeTarget(name, workDir),
       experimentalFlags: this.experimentalFlags,
       imageLimits: this.imageLimits,
-      telemetry: sessionTelemetry,
       pluginSessionStarts,
       pluginCommands,
       pluginSystemPrompts: this.plugins.enabledSystemPrompts(),
@@ -509,9 +491,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
       throw error;
     }
     this.sessions.set(id, session);
-    if (Object.keys(clientTelemetry).length > 0) {
-      sessionTelemetry.track('session_started', { resumed: false });
-    }
     return withAdditionalDirs(result, session);
   }
 
@@ -649,7 +628,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
       mcpConfigResolver: (name) => this.resolveMcpRuntimeTarget(name, summary.workDir),
       experimentalFlags: this.experimentalFlags,
       imageLimits: this.imageLimits,
-      telemetry: withTelemetryContext(this.telemetry, { sessionId: summary.id }),
       initializeMainAgent: false,
       pluginSessionStarts,
       pluginCommands,
@@ -668,9 +646,6 @@ export class KimiCore implements PromisableMethods<CoreAPI> {
       }
     } catch (error) {
       await session.close().catch(() => {});
-      withTelemetryContext(this.telemetry, { sessionId: summary.id }).track('session_load_failed', {
-        reason: telemetryErrorReason(error),
-      });
       throw error;
     }
     this.sessions.set(summary.id, session);
@@ -2360,26 +2335,6 @@ function withAdditionalDirs<T>(
   return {
     ...result,
     additionalDirs: session.getAdditionalDirs(),
-  };
-}
-
-function telemetryErrorReason(error: unknown): string {
-  if (error instanceof KimiError) return error.code;
-  if (error instanceof Error && error.name.length > 0) return error.name;
-  return typeof error;
-}
-
-function clientTelemetryProperties(client: ClientTelemetryInfo | undefined): TelemetryProperties {
-  if (client === undefined) return {};
-  // Emit a fixed key set (null when the client did not provide a field) so
-  // `session_started` has a stable schema across clients, matching the harness
-  // producer in `kimi-harness.ts`. Other session events also inherit these as
-  // context properties, so they share the same stable client-attribution shape.
-  return {
-    client_id: client.id ?? null,
-    client_name: client.name ?? null,
-    client_version: client.version ?? null,
-    ui_mode: client.uiMode ?? null,
   };
 }
 

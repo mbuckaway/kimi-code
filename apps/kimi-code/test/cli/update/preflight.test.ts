@@ -798,28 +798,18 @@ describe('runUpdatePreflight', () => {
     expect(mocks.tryAcquireUpdateInstallLock).not.toHaveBeenCalled();
   });
 
-  it('tracks and logs successful background update installs', async () => {
+  it('logs successful background update installs', async () => {
     mocks.readUpdateCache.mockResolvedValue(cacheWith('0.5.0'));
     mocks.readUpdateInstallState.mockResolvedValue(installState());
     mocks.refreshUpdateCache.mockResolvedValue(cacheWith('0.5.0'));
     mocks.detectInstallSource.mockResolvedValue('npm-global');
     mockSpawnExit(0);
     const { options } = captureOutput();
-    const track = vi.fn();
     const logger = captureLogger();
 
-    await expect(runUpdatePreflight('0.4.0', { ...options, track, logger })).resolves.toBe('continue');
+    await expect(runUpdatePreflight('0.4.0', { ...options, logger })).resolves.toBe('continue');
     await flushBackgroundInstall();
 
-    expect(track).toHaveBeenCalledWith('update_background_install_started', expect.objectContaining({
-      current_version: '0.4.0',
-      target_version: '0.5.0',
-      source: 'npm-global',
-    }));
-    expect(track).toHaveBeenCalledWith('update_background_install_succeeded', expect.objectContaining({
-      target_version: '0.5.0',
-      source: 'npm-global',
-    }));
     expect(logger.info).toHaveBeenCalledWith('background update install started', expect.objectContaining({
       currentVersion: '0.4.0',
       targetVersion: '0.5.0',
@@ -899,25 +889,19 @@ describe('runUpdatePreflight', () => {
     }));
   });
 
-  it('tracks and logs background update install failures without writing stderr', async () => {
+  it('logs background update install failures without writing stderr', async () => {
     mocks.readUpdateCache.mockResolvedValue(cacheWith('0.5.0'));
     mocks.readUpdateInstallState.mockResolvedValue(installState());
     mocks.refreshUpdateCache.mockResolvedValue(cacheWith('0.5.0'));
     mocks.detectInstallSource.mockResolvedValue('npm-global');
     mockSpawnExit(1);
     const { stderr, options } = captureOutput();
-    const track = vi.fn();
     const logger = captureLogger();
 
-    await expect(runUpdatePreflight('0.4.0', { ...options, track, logger })).resolves.toBe('continue');
+    await expect(runUpdatePreflight('0.4.0', { ...options, logger })).resolves.toBe('continue');
     await flushBackgroundInstall();
 
     expect(stderr.join('')).toBe('');
-    expect(track).toHaveBeenCalledWith('update_background_install_failed', expect.objectContaining({
-      target_version: '0.5.0',
-      source: 'npm-global',
-      attempts: 1,
-    }));
     expect(logger.warn).toHaveBeenCalledWith('background update install failed', expect.objectContaining({
       targetVersion: '0.5.0',
       source: 'npm-global',
@@ -986,20 +970,15 @@ describe('runUpdatePreflight', () => {
     }));
     mocks.refreshUpdateCache.mockResolvedValue(emptyUpdateCache());
     const { stdout, options } = captureOutput();
-    const track = vi.fn();
     const logger = captureLogger();
 
-    await expect(runUpdatePreflight('0.5.0', { ...options, track, logger })).resolves.toBe('continue');
+    await expect(runUpdatePreflight('0.5.0', { ...options, logger })).resolves.toBe('continue');
 
     const rendered = stdout.join('');
     expect(rendered).toContain('Kimi Code updated to v0.5.0');
     expect(rendered).toContain(
       'https://github.com/mbuckaway/kimi-code/releases',
     );
-    expect(track).toHaveBeenCalledWith('update_success_notice_shown', expect.objectContaining({
-      version: '0.5.0',
-      inferred_from_active: false,
-    }));
     expect(logger.info).toHaveBeenCalledWith('background update success notice shown', expect.objectContaining({
       version: '0.5.0',
       inferredFromActive: false,
@@ -1035,23 +1014,6 @@ describe('runUpdatePreflight', () => {
         version: '0.5.0',
         notifiedAt: expect.any(String),
       }),
-    }));
-  });
-
-  it('tracks update_prompted telemetry', async () => {
-    disableAutoInstall();
-    mocks.readUpdateCache.mockResolvedValue(cacheWith('0.5.0'));
-    mocks.refreshUpdateCache.mockResolvedValue(cacheWith('0.5.0'));
-    mocks.detectInstallSource.mockResolvedValue('npm-global');
-    mocks.promptForInstallChoice.mockResolvedValue('skip');
-    const { options } = captureOutput();
-    const track = vi.fn();
-    await runUpdatePreflight('0.4.0', { ...options, track });
-    expect(track).toHaveBeenCalledWith('update_prompted', expect.objectContaining({
-      current_version: '0.4.0',
-      target_version: '0.5.0',
-      decision: 'prompt-install',
-      source: 'npm-global',
     }));
   });
 
@@ -1096,9 +1058,8 @@ describe('runUpdatePreflight', () => {
       mocks.detectInstallSource.mockResolvedValue('npm-global');
       mockSpawnExit(0);
       const { options } = captureOutput();
-      const track = vi.fn();
 
-      await expect(runUpdatePreflight('0.4.0', { ...options, track })).resolves.toBe('continue');
+      await expect(runUpdatePreflight('0.4.0', options)).resolves.toBe('continue');
       await flushBackgroundInstall();
 
       expect(mocks.spawn).toHaveBeenCalledWith(
@@ -1106,12 +1067,6 @@ describe('runUpdatePreflight', () => {
         ['install', '-g', '@mbuckaway/kimi-code@0.5.0'],
         { detached: true, stdio: 'ignore' },
       );
-      expect(track).toHaveBeenCalledWith('update_background_install_started', expect.objectContaining({
-        target_version: '0.5.0',
-        rollout_bucket: expect.any(Number),
-        rollout_delay_seconds: 0,
-        rollout_from_manifest: true,
-      }));
       expect(mocks.appendRolloutDecisionLog).toHaveBeenCalledWith(expect.objectContaining({
         phase: 'startup-cache',
         reason: 'eligible',
@@ -1119,7 +1074,7 @@ describe('runUpdatePreflight', () => {
       }));
     });
 
-    it('prompts with rollout telemetry when eligible and auto-install is disabled', async () => {
+    it('prompts when eligible and auto-install is disabled', async () => {
       disableAutoInstall();
       const released = cacheWithManifest(releasedForEveryone('0.5.0'));
       mocks.readUpdateCache.mockResolvedValue(released);
@@ -1127,22 +1082,15 @@ describe('runUpdatePreflight', () => {
       mocks.detectInstallSource.mockResolvedValue('npm-global');
       mocks.promptForInstallChoice.mockResolvedValue('skip');
       const { options } = captureOutput();
-      const track = vi.fn();
 
-      await expect(runUpdatePreflight('0.4.0', { ...options, track })).resolves.toBe('continue');
+      await expect(runUpdatePreflight('0.4.0', options)).resolves.toBe('continue');
 
       expect(mocks.promptForInstallChoice).toHaveBeenCalledWith(
         expect.objectContaining({ target: { version: '0.5.0' } }),
       );
-      expect(track).toHaveBeenCalledWith('update_prompted', expect.objectContaining({
-        target_version: '0.5.0',
-        rollout_bucket: expect.any(Number),
-        rollout_delay_seconds: 0,
-        rollout_from_manifest: true,
-      }));
     });
 
-    it('uses the refreshed manifest for rollout telemetry when the prompt target changes', async () => {
+    it('uses the refreshed manifest when the prompt target changes', async () => {
       disableAutoInstall();
       const cached = cacheWithManifest(manifestFor('0.6.0', {
         publishedAt: '2020-01-01T00:00:00.000Z',
@@ -1157,19 +1105,12 @@ describe('runUpdatePreflight', () => {
       mocks.detectInstallSource.mockResolvedValue('npm-global');
       mocks.promptForInstallChoice.mockResolvedValue('skip');
       const { options } = captureOutput();
-      const track = vi.fn();
 
-      await expect(runUpdatePreflight('0.5.0', { ...options, track })).resolves.toBe('continue');
+      await expect(runUpdatePreflight('0.5.0', options)).resolves.toBe('continue');
 
       expect(mocks.promptForInstallChoice).toHaveBeenCalledWith(
         expect.objectContaining({ target: { version: '0.7.0' } }),
       );
-      expect(track).toHaveBeenCalledWith('update_prompted', expect.objectContaining({
-        target_version: '0.7.0',
-        rollout_bucket: expect.any(Number),
-        rollout_delay_seconds: 43_200,
-        rollout_from_manifest: true,
-      }));
     });
 
     it('suppresses the manual-command notice while a homebrew device batch is held', async () => {
@@ -1222,9 +1163,8 @@ describe('runUpdatePreflight', () => {
       mocks.detectInstallSource.mockResolvedValue('npm-global');
       mockSpawnExit(0);
       const { options } = captureOutput();
-      const track = vi.fn();
 
-      await expect(runUpdatePreflight('0.4.0', { ...options, track })).resolves.toBe('continue');
+      await expect(runUpdatePreflight('0.4.0', options)).resolves.toBe('continue');
       await flushBackgroundInstall();
 
       expect(mocks.spawn).toHaveBeenCalledWith(
@@ -1232,10 +1172,6 @@ describe('runUpdatePreflight', () => {
         ['install', '-g', '@mbuckaway/kimi-code@0.5.0'],
         { detached: true, stdio: 'ignore' },
       );
-      expect(track).toHaveBeenCalledWith('update_background_install_started', expect.objectContaining({
-        target_version: '0.5.0',
-        rollout_bypassed: true,
-      }));
       expect(mocks.appendRolloutDecisionLog).toHaveBeenCalledWith(expect.objectContaining({
         phase: 'startup-cache',
         reason: 'experimental',

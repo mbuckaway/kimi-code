@@ -15,7 +15,7 @@ import { ErrorCodes, KIMI_ERROR_INFO, type KimiErrorCode } from './codes';
  * Wire-safe payload of a Kimi error.
  *
  * The structure passed across process / language boundaries (RPC, events,
- * telemetry, SDK wrappers). Class identity does not survive the boundary;
+ * SDK wrappers). Class identity does not survive the boundary;
  * downstream code must branch on `code` rather than `instanceof`.
  *
  * `details` is JSON-serialized. `cause` is intentionally absent -- it is

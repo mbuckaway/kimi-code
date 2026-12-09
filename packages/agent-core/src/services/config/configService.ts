@@ -69,7 +69,6 @@ function toConfigResponse(config: KimiConfig): ConfigResponse {
     loop_control: config.loopControl,
     background: config.background,
     experimental: config.experimental,
-    telemetry: config.telemetry,
     raw: config.raw,
   };
 }

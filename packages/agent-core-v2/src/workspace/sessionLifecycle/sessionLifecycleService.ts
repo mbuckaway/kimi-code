@@ -28,8 +28,7 @@ import {
   ISessionIndexMirror,
   PARENT_SESSION_ID_KEY,
 } from '#/app/sessionIndex/sessionIndex';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
-import { ErrorCodes, Error2, isError2 } from '#/errors';
+import { ErrorCodes, Error2 } from '#/errors';
 import { IHostFileSystem, type HostDirEntry } from '#/os/interface/hostFileSystem';
 import {
   type AppendLogTruncation,
@@ -158,7 +157,6 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
     @ILogService private readonly log: ILogService,
     @IHostFileSystem private readonly hostFs: IHostFileSystem,
     @IEventService private readonly event: IEventService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IWorkspaceAgentProfileLoader
     private readonly workspaceAgentProfileLoader: IWorkspaceAgentProfileLoader,
     @IExtraAgentProfileLoader
@@ -269,7 +267,6 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
       {
         seeds: [
           ...sessionContextSeed(ctx),
-          [ITelemetryService, this.telemetry.withContext({ sessionId: opts.sessionId })],
           ...sessionAgentProfileCatalogSeed({
             _serviceBrand: undefined,
             workspaceKey: workspaceId,
@@ -325,9 +322,6 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
 
   private async announceCreated(event: SessionCreatedEvent): Promise<void> {
     await this._onDidCreateSession.fireAsync(event, NO_ABORT);
-    event.handle.accessor
-      .get(ITelemetryService)
-      .track2('session_started', { resumed: event.source === 'resume' });
   }
 
   get(sessionId: string): ISessionScopeHandle | undefined {
@@ -343,11 +337,6 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
     this.resumeFailures.delete(sessionId);
     const promise = this.doResume(sessionId, opts)
       .catch((error: unknown) => {
-        this.telemetry
-          .withContext({ sessionId })
-          .track2('session_load_failed', {
-            reason: isError2(error) ? error.code : error instanceof Error ? error.name : 'unknown',
-          });
         this.resumeFailures.set(sessionId, error instanceof Error ? error : new Error('session resume failed'));
         throw error;
       })
@@ -704,7 +693,6 @@ export class SessionLifecycleService extends Disposable implements ISessionLifec
           appendLog: this.appendLogStore,
           storage: this.storage,
           log: this.log,
-          telemetry: this.telemetry,
         },
         scope,
         AGENT_WIRE_RECORD_KEY,

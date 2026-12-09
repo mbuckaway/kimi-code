@@ -113,7 +113,6 @@ export interface SessionEventHost {
   showStatus(msg: string, color?: ColorToken): void;
   showNotice(title: string, detail?: string): void;
   updateActivityPane(): void;
-  track(event: string, props?: Record<string, unknown>): void;
   recordSessionActivity(): void;
   noteStepUsage(usage: TokenUsage | undefined): void;
   noteCompactionFinished(): void;

@@ -25,16 +25,14 @@ import {
   APIContextOverflowError,
   APIRequestTooLargeError,
   APIStatusError,
-  classifyApiError,
   isImageFormatError,
   isRecoverableRequestStructureError,
-  isRetryableGenerateError,
   isThinkingSignatureError,
 } from '#/kosong/contract/errors';
 import { isToolCall, type Message, type StreamedMessagePart } from '#/kosong/contract/message';
 import { type ThinkingEffort } from '#/kosong/contract/provider';
 import { type Tool } from '#/kosong/contract/tool';
-import { emptyUsage, inputTotal, type TokenUsage } from '#/kosong/contract/usage';
+import { emptyUsage, type TokenUsage } from '#/kosong/contract/usage';
 import { ILogService, type LogContext } from '#/_base/log/log';
 import { IModelCatalog, type Model } from '#/kosong/model/catalog';
 import {
@@ -50,8 +48,6 @@ import { completionBudgetParams, resolveCompletionBudget } from '#/kosong/model/
 import { resolveThinkingKeep, type ThinkingConfig } from '#/kosong/model/thinking';
 import { THINKING_SECTION } from '#/app/kosongConfig/configSection';
 import type { Protocol } from '#/kosong/protocol/protocol';
-import type { ApiErrorEvent } from '#/app/telemetry/events';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 import { WarningIssued } from '#/agent/profile/profileOps';
@@ -186,7 +182,6 @@ export class AgentLLMRequesterService implements IAgentLLMRequesterService {
     @IModelService private readonly modelService: IModelService,
     @IModelCatalog private readonly modelCatalog: IModelCatalog,
     @ILogService private readonly log: ILogService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
     @IAgentScopeContext private readonly scopeContext: IAgentScopeContext,
     @IAgentStateService private readonly states: IAgentStateService,
@@ -254,7 +249,6 @@ export class AgentLLMRequesterService implements IAgentLLMRequesterService {
     signal: AbortSignal | undefined,
   ): Promise<AgentLLMRequestFinish> {
     signal?.throwIfAborted();
-    const startedAt = Date.now();
     trace.set(undefined);
     try {
       return await this.runRequest(
@@ -267,7 +261,7 @@ export class AgentLLMRequesterService implements IAgentLLMRequesterService {
       );
     } catch (error) {
       this.logRequestFailure(error, overrides, signal);
-      trace.set(this.trackApiError(error, startedAt, signal, overrides.source, trace.traceId));
+      trace.set(this.resolveApiTraceId(error, signal, trace.traceId));
       throw error;
     }
   }
@@ -286,39 +280,13 @@ export class AgentLLMRequesterService implements IAgentLLMRequesterService {
     this.log.warn('llm request failed', payload);
   }
 
-  private trackApiError(
+  private resolveApiTraceId(
     error: unknown,
-    startedAt: number,
     signal: AbortSignal | undefined,
-    source?: AgentLLMRequestSource,
     requestTraceId?: string,
   ): string | undefined {
     if (isAbortError(error) || signal?.aborted === true) return requestTraceId;
-    const modelAlias = this.profile.data().modelAlias;
-    const model = this.tryGetModel();
-    const traceId = requestTraceId ?? apiTraceId(error);
-    const classification = classifyApiError(unwrapErrorCause(error));
-    const properties: ApiErrorEvent = {
-      error_type: classification.kind,
-      model: model?.id ?? modelAlias ?? 'unknown',
-      alias: modelAlias,
-      provider_type: model?.providerType ?? model?.protocol,
-      protocol: model?.protocol,
-      retryable: isRetryableGenerateError(unwrapErrorCause(error)),
-      duration_ms: Math.max(0, Date.now() - startedAt),
-      turn_id: source?.turnId,
-      request_kind: requestKindForTelemetry(source),
-      trace_id: traceId,
-    };
-    if (source?.type === 'turn') {
-      if (source.step !== undefined) properties['step_no'] = source.step;
-    }
-    const statusCode = apiStatusCode(error);
-    if (statusCode !== undefined) properties['status_code'] = statusCode;
-    const currentTurn = this.usage.status(this.scopeContext.agentContext).currentTurn;
-    if (currentTurn !== undefined) properties['input_tokens'] = inputTotal(currentTurn);
-    this.telemetry.track2('api_error', properties);
-    return traceId;
+    return requestTraceId ?? apiTraceId(error);
   }
 
   private tryGetModel(): Model | undefined {
@@ -865,12 +833,6 @@ function logFieldsForSource(source: AgentLLMRequestSource | undefined): AgentLLM
   }
 }
 
-function requestKindForTelemetry(source: AgentLLMRequestSource | undefined): string | undefined {
-  if (source?.type === 'turn') return 'turn';
-  if (source?.type === 'operation') return source.requestKind ?? 'operation';
-  return undefined;
-}
-
 function providerVisibleTools(tools: readonly Tool[]): readonly Tool[] {
   if (!tools.some((tool) => tool.deferred === true)) return tools;
   return tools.filter((tool) => tool.deferred !== true);
@@ -957,25 +919,6 @@ function projectionField(fields: AgentLLMRequestLogFields): LlmRequestProjection
 
 function fingerprint(content: string): string {
   return createHash('sha256').update(content).digest('hex');
-}
-
-function apiStatusCode(error: unknown): number | undefined {
-  const raw = unwrapErrorCause(error);
-  if (raw instanceof APIStatusError) return raw.statusCode;
-  if (typeof raw === 'object' && raw !== null) {
-    const statusCode = (raw as Record<string, unknown>)['statusCode'];
-    if (typeof statusCode === 'number') return statusCode;
-    const status = (raw as Record<string, unknown>)['status'];
-    if (typeof status === 'number') return status;
-  }
-  if (typeof error === 'object' && error !== null) {
-    const details = (error as Record<string, unknown>)['details'];
-    if (typeof details === 'object' && details !== null) {
-      const statusCode = (details as Record<string, unknown>)['statusCode'];
-      if (typeof statusCode === 'number') return statusCode;
-    }
-  }
-  return undefined;
 }
 
 function apiTraceId(error: unknown): string | undefined {

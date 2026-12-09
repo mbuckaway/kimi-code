@@ -18,14 +18,6 @@
  *     thought it deleted. Surfacing `isError: true` lets the model
  *     correct itself (typically by calling `CronList` again).
  *
- * Why the manager is not consulted for telemetry on the not-found
- * branch:
- *
- *   - `cron_deleted` records an actual state change. Emitting it on a
- *     miss would inflate the metric and break parity with `cron_create`
- *     (which never fires on a rejected schedule). The branch is fully
- *     observable through tool-call telemetry already.
- *
  * Refresh-cron pattern this tool participates in:
  *
  *   When `CronList` (or a fired job's origin) reports `stale: true`, the
@@ -95,19 +87,12 @@ export class CronDeleteTool implements BuiltinTool<CronDeleteInput> {
         const removed = this.manager.removeTasks([args.id]);
         if (removed.length === 0) {
           // Not found is reported as an error so the model can correct
-          // itself — see the module header for the rationale. We
-          // deliberately do NOT emit `cron_deleted` here; the metric
-          // tracks real state changes.
+          // itself — see the module header for the rationale.
           return {
             isError: true,
             output: `No cron job with id ${args.id}.`,
           };
         }
-
-        // Telemetry goes through the manager so the tool stays out of
-        // `manager.agent.telemetry` — symmetric with `CronCreate`'s use
-        // of `emitScheduled`.
-        this.manager.emitDeleted(args.id);
 
         return {
           output: `Deleted cron job ${args.id}.`,

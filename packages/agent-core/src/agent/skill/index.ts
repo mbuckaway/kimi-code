@@ -70,15 +70,6 @@ export class SkillManager {
       skillPath: origin.skillPath,
       skillSource: origin.skillSource,
     });
-    this.agent.telemetry.track('skill_invoked', {
-      skill_name: origin.skillName,
-      trigger: origin.trigger,
-    });
-    if (origin.skillType === 'flow') {
-      this.agent.telemetry.track('flow_invoked', {
-        flow_name: origin.skillName,
-      });
-    }
     if (input !== undefined) {
       this.agent.turn.prompt(input, origin);
     }

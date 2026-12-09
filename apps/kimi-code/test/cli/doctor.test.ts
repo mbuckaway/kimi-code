@@ -367,8 +367,8 @@ type = "kimi"
   });
 
   it('does not warn about the [server] section the CLI reads itself', async () => {
-    // `[server]` is a v1-owned schema-less domain on the v2 route, exactly like
-    // `telemetry`: the CLI reads it, so doctor must not claim the key is ignored.
+    // `[server]` is a v1-owned schema-less domain on the v2 route: the CLI reads
+    // it, so doctor must not claim the key is ignored.
     await writeFile(
       join(dir, 'config.toml'),
       `

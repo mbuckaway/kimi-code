@@ -1,4 +1,4 @@
-export function canonicalTelemetryArgs(args: unknown): string {
+export function canonicalArgsKey(args: unknown): string {
   const json = JSON.stringify(sortJsonValue(args));
   return json ?? String(args);
 }

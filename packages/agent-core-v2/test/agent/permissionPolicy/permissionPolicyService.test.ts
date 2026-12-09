@@ -28,13 +28,11 @@ import { IAgentScopeContext, makeAgentScopeContext } from '#/agent/scopeContext/
 import { IAgentRuntimeService } from '#/agent/runtimeBinding/agentRuntime';
 import { IGitService } from '#/app/git/git';
 import { findGitWorkTree } from '#/app/git/workTree';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { HostFileSystem } from '#/os/backends/node-local/hostFsService';
 import { ToolAccesses, type ToolAccesses as ToolAccessList } from '#/tool/toolContract';
 import { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
 
 import { stubPermissionModeService } from '../permissionMode/stubs';
-import { recordingTelemetry } from '../../app/telemetry/stubs';
 
 const signal = new AbortController().signal;
 
@@ -95,9 +93,7 @@ describe('AgentPermissionPolicyService chain', () => {
             },
             dispose: () => {},
           }),
-        });
-        reg.defineInstance(ITelemetryService, recordingTelemetry([]));
-        reg.definePartialInstance(IGitService, { findWorkTree: async () => null });
+        });        reg.definePartialInstance(IGitService, { findWorkTree: async () => null });
         reg.define(IAgentPermissionPolicyService, AgentPermissionPolicyService);
       },
       strict: true,
@@ -262,9 +258,7 @@ describe('AgentPermissionPolicyService git cwd write approval', () => {
             },
             dispose: () => {},
           }),
-        });
-        reg.defineInstance(ITelemetryService, recordingTelemetry([]));
-        reg.definePartialInstance(IGitService, {
+        });        reg.definePartialInstance(IGitService, {
           findWorkTree: (cwd: string) => findGitWorkTree(hostFs, cwd),
         });
         reg.define(IAgentPermissionPolicyService, AgentPermissionPolicyService);

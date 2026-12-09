@@ -16,7 +16,6 @@ import {
   type WireRecord,
 } from '#/index';
 import { IWireService } from '#/wire/wire';
-import { noopTelemetryService } from '#/app/telemetry/telemetry';
 import { FileStorageService } from '#/persistence/backends/node-fs/fileStorageService';
 import { InMemoryStorageService } from '#/persistence/backends/memory/inMemoryStorageService';
 
@@ -70,7 +69,6 @@ function createAgentWireHarness(
     log,
     storage,
     logger: noopLogger,
-    telemetry: noopTelemetryService,
   });
 }
 

@@ -37,8 +37,6 @@ import { IAgentStateService } from '#/agent/state/agentState';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { ILogService } from '#/_base/log/log';
-import type { ToolCallEvent } from '#/app/telemetry/events';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { OrderedHookSlot } from '#/hooks';
 import { IAgentToolResultTruncationService } from '#/agent/toolResultTruncation/toolResultTruncation';
 import { BeforeToolExecuteEmitter } from './beforeToolExecuteEvent';
@@ -153,7 +151,6 @@ export class AgentToolExecutorService implements IAgentToolExecutorService {
     @IAgentScopeContext private readonly scopeContext: IAgentScopeContext,
     @IAgentToolRegistryService private readonly toolRegistry: IAgentToolRegistryService,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentToolResultTruncationService
     private readonly resultTruncation: IAgentToolResultTruncationService,
     @IAgentStateService private readonly states: IAgentStateService,
@@ -302,36 +299,13 @@ export class AgentToolExecutorService implements IAgentToolExecutorService {
     );
 
     this.dispatchToolResult(call, finalized, options);
-    this.trackToolCall(call, finalized, timedResult.durationMs, options);
+    this.toolCallDupTypes.delete(call.toolCall.id);
 
     return {
       toolCallId: call.toolCall.id,
       toolName: call.toolName,
       result: finalized,
     };
-  }
-
-  private trackToolCall(
-    call: PreflightedToolCall,
-    result: ToolResult,
-    durationMs: number,
-    options: ToolExecutorExecuteOptions,
-  ): void {
-    const outcome = toolTelemetryOutcome(result);
-    const toolCallId = call.toolCall.id;
-    const dupType = this.toolCallDupTypes.get(toolCallId) ?? 'normal';
-    this.toolCallDupTypes.delete(toolCallId);
-    const properties: ToolCallEvent = {
-      turn_id: options.turnId,
-      tool_call_id: toolCallId,
-      tool_name: call.toolName,
-      outcome,
-      duration_ms: durationMs,
-      dup_type: dupType,
-      trace_id: options.trace?.traceId,
-    };
-    if (result.isError === true) properties['error_type'] = toolTelemetryErrorType(outcome);
-    this.telemetry.track2('tool_call', properties);
   }
 
   private async prepareToolCall(
@@ -902,29 +876,6 @@ function normalizeToolResult(result: ExecutableToolResult): ToolResult {
     };
   }
   return base;
-}
-
-function toolTelemetryOutcome(result: ToolResult): 'success' | 'error' | 'cancelled' {
-  if (result.isError !== true) return 'success';
-  const text = toolOutputText(result.output).toLowerCase();
-  return text.includes('aborted') ||
-    text.includes('cancelled') ||
-    text.includes('manually interrupted')
-    ? 'cancelled'
-    : 'error';
-}
-
-function toolTelemetryErrorType(outcome: 'success' | 'error' | 'cancelled'): 'cancelled' | 'error' {
-  if (outcome === 'cancelled') return 'cancelled';
-  return 'error';
-}
-
-function toolOutputText(output: ToolResult['output']): string {
-  if (typeof output === 'string') return output;
-  return output
-    .filter((part): part is Extract<ContentPart, { type: 'text' }> => part.type === 'text')
-    .map((part) => part.text)
-    .join('');
 }
 
 function isMediaContentPart(part: ContentPart): boolean {

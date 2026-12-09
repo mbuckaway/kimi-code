@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKimiHarness, ImageLimits, KimiHarness, SDKRpcClientBase } from '#/index';
 
-import { recordingTelemetry } from './telemetry';
 import { TEST_IDENTITY } from './test-identity';
 
 const tempDirs: string[] = [];
@@ -33,7 +32,6 @@ function makeHarnessWithRpc(rpc: SDKRpcClientBase): KimiHarness {
     homeDir: '/tmp/home',
     configPath: '/tmp/config.toml',
     auth: { status: async () => ({ providers: [] }) } as never,
-    telemetry: recordingTelemetry([]),
     ensureConfigFile: async () => undefined,
     onClose: () => undefined,
   });
@@ -128,7 +126,6 @@ read_byte_budget = 65536
       homeDir: '/tmp/home',
       configPath: '/tmp/config.toml',
       auth: { status: async () => ({ providers: [] }) } as never,
-      telemetry: recordingTelemetry([]),
       ensureConfigFile: async () => undefined,
       onClose: () => undefined,
       imageLimits: limits,

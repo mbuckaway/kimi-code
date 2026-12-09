@@ -7,7 +7,6 @@ import {
   parseImageDataUrl,
   persistOriginalImage,
   type PromptPart,
-  type TelemetryClient,
   type ToolInputDisplay,
   type ToolResultEvent,
 } from '@moonshot-ai/kimi-code-sdk';
@@ -103,8 +102,6 @@ export async function compressPromptImageParts(
   parts: readonly PromptPart[],
   options: {
     readonly originalsDir?: string | undefined;
-    /** Report an `image_compress` event per prompt image (source `acp_prompt`). */
-    readonly telemetry?: TelemetryClient | undefined;
     /**
      * Longest-edge ceiling (px) from the harness's [image] config, resolved
      * per prompt so a config reload applies immediately. Absent → the
@@ -120,10 +117,6 @@ export async function compressPromptImageParts(
       if (parsed !== null) {
         const result = await compressBase64ForModel(parsed.base64, parsed.mimeType, {
           maxEdge: options.maxImageEdgePx,
-          telemetry:
-            options.telemetry === undefined
-              ? undefined
-              : { client: options.telemetry, source: 'acp_prompt' },
         });
         if (result.changed) {
           const originalPath = await persistOriginalImage(

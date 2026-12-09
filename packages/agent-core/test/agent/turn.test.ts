@@ -42,7 +42,6 @@ import type {
   QueuedSubagentTask,
   SessionSubagentHost,
 } from '../../src/session/subagent-host';
-import { recordingTelemetry, type TelemetryRecord } from '../fixtures/telemetry';
 import { createFakeKaos } from '../tools/fixtures/fake-kaos';
 import {
   createCommandKaos,
@@ -581,50 +580,6 @@ describe('Agent turn flow', () => {
     });
   });
 
-  it('tracks turn_started and turn_interrupted telemetry', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Hello without login' }] });
-    await ctx.untilTurnEnd();
-
-    expect(records).toContainEqual({
-      event: 'turn_started',
-      properties: { turn_id: 0, mode: 'agent', thinking_effort: 'off' },
-    });
-    expect(records).toContainEqual({
-      event: 'turn_interrupted',
-      properties: { turn_id: 0, mode: 'agent', thinking_effort: 'off', at_step: 0, interrupt_reason: 'error' },
-    });
-  });
-
-  it('reports turn_interrupted telemetry as user_cancelled on manual abort', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({
-      kaos: createCommandKaos('should-not-run'),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-
-    ctx.mockNextResponse({ type: 'text', text: 'I will run Bash.' }, bashCall());
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Run a command' }] });
-    await ctx.untilApprovalRequest();
-
-    // User presses stop: the RPC cancel carries no explicit reason, which the
-    // turn treats as a deliberate user cancellation.
-    await ctx.rpc.cancel({ turnId: 0 });
-    await ctx.untilTurnEnd();
-
-    const interrupted = records.find((candidate) => candidate.event === 'turn_interrupted');
-    expect(interrupted).toEqual({
-      event: 'turn_interrupted',
-      properties: expect.objectContaining({
-        mode: 'agent',
-        interrupt_reason: 'user_cancelled',
-      }),
-    });
-  });
-
   it('flushes an agent message buffered in the turn-end window into context', async () => {
     const ctx = testAgent();
     ctx.configure();
@@ -726,31 +681,6 @@ describe('Agent turn flow', () => {
     await expect(firstRequest).rejects.toThrow(/ended before its first request/);
   });
 
-  it('reports turn_interrupted telemetry as aborted on programmatic abort', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({
-      kaos: createCommandKaos('should-not-run'),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-
-    ctx.mockNextResponse({ type: 'text', text: 'I will run Bash.' }, bashCall());
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Run a command' }] });
-    await ctx.untilApprovalRequest();
-
-    // A programmatic abort (e.g. a subagent deadline timeout) carries a plain
-    // AbortError as its reason, not a UserCancellationError, so telemetry must
-    // not report it as a user cancellation.
-    ctx.agent.turn.cancel(0, abortError());
-    await ctx.untilTurnEnd();
-
-    const interrupted = records.find((candidate) => candidate.event === 'turn_interrupted');
-    expect(interrupted).toEqual({
-      event: 'turn_interrupted',
-      properties: expect.objectContaining({ mode: 'agent', interrupt_reason: 'aborted' }),
-    });
-  });
-
   it('holds the turn until a background subagent finishes, then runs a wrap-up step', async () => {
     const ctx = testAgent();
     ctx.agent.printDrainAgentTasksOnStop = true;
@@ -809,167 +739,12 @@ describe('Agent turn flow', () => {
     expect(ctx.llmCalls.length).toBe(1);
   });
 
-  it('tracks turn_ended telemetry with protocol props', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure();
-    ctx.mockNextResponse({ type: 'text', text: 'done' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'hi' }] });
-    await ctx.untilTurnEnd();
-
-    const started = records.find((candidate) => candidate.event === 'turn_started');
-    expect(started).toEqual({
-      event: 'turn_started',
-      properties: expect.objectContaining({ mode: 'agent', provider_type: 'kimi', protocol: 'kimi', thinking_effort: 'off' }),
-    });
-
-    const ended = records.find((candidate) => candidate.event === 'turn_ended');
-    expect(ended).toEqual({
-      event: 'turn_ended',
-      properties: expect.objectContaining({
-        turn_id: 0,
-        mode: 'agent',
-        reason: 'completed',
-        provider_type: 'kimi',
-        protocol: 'kimi',
-        thinking_effort: 'off',
-        duration_ms: expect.any(Number),
-      }),
-    });
-  });
-
-  it('attaches the provider trace id to turn and tool telemetry', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({
-      kaos: createCommandKaos('traced'),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-    records.length = 0;
-
-    ctx.mockNextProviderResponse({
-      parts: [{ type: 'text', text: 'running' }, bashCallWithId('call_traced', 'printf traced')],
-      traceId: 'trace-turn-1',
-    });
-    ctx.mockNextProviderResponse({
-      parts: [{ type: 'text', text: 'done' }],
-      traceId: 'trace-turn-2',
-    });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'run' }] });
-    await ctx.untilTurnEnd();
-
-    // tool_call attributes to the request that produced the call.
-    const toolCall = records.find((candidate) => candidate.event === 'tool_call');
-    expect(toolCall?.properties?.['trace_id']).toBe('trace-turn-1');
-    // turn_ended attributes to the turn's most recent request.
-    const ended = records.find((candidate) => candidate.event === 'turn_ended');
-    expect(ended?.properties?.['trace_id']).toBe('trace-turn-2');
-  });
-
-  it('omits trace_id from turn telemetry when the provider reports none', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure();
-    ctx.mockNextResponse({ type: 'text', text: 'done' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'hi' }] });
-    await ctx.untilTurnEnd();
-
-    const ended = records.find((candidate) => candidate.event === 'turn_ended');
-    expect(ended?.properties?.['trace_id']).toBeUndefined();
-  });
-
-  it('tracks duplicate tool-call detection telemetry', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({
-      kaos: createCommandKaos('dup'),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-    records.length = 0;
-
-    ctx.mockNextResponse(
-      bashCallWithId('call_dup_1', 'printf dup'),
-      bashCallWithId('call_dup_2', 'printf dup'),
-    );
-    ctx.mockNextResponse({ type: 'text', text: 'done' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Run duplicates' }] });
-    await ctx.untilTurnEnd();
-
-    expect(records).toContainEqual({
-      event: 'tool_call_dedup_detected',
-      properties: {
-        turn_id: 0,
-        step_no: 1,
-        tool_name: 'Bash',
-        dup_type: 'same_step',
-        args_hash: expect.any(String),
-      },
-    });
-    expect(records).toContainEqual({
-      event: 'permission_policy_decision',
-      properties: expect.objectContaining({
-        policy_name: 'yolo-mode-approve',
-        tool_name: 'Bash',
-        permission_mode: 'yolo',
-        decision: 'approve',
-      }),
-    });
-  });
-
-  it('tracks cross-step duplicate tool-call detection telemetry', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({
-      kaos: createCommandKaos('dup'),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-    records.length = 0;
-
-    ctx.mockNextResponse(bashCallWithId('call_dup_1', 'printf dup'));
-    ctx.mockNextResponse(bashCallWithId('call_dup_2', 'printf dup'));
-    ctx.mockNextResponse({ type: 'text', text: 'done' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Run duplicates across steps' }] });
-    await ctx.untilTurnEnd();
-
-    expect(records).toContainEqual({
-      event: 'tool_call_dedup_detected',
-      properties: {
-        turn_id: 0,
-        step_no: 2,
-        tool_name: 'Bash',
-        dup_type: 'cross_step',
-        args_hash: expect.any(String),
-      },
-    });
-    expect(records).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({
-        turn_id: 0,
-        tool_name: 'Bash',
-        outcome: 'success',
-        dup_type: 'cross_step',
-        duration_ms: expect.any(Number),
-      }),
-    });
-  });
-
   it('force-stops a turn that keeps re-issuing the same validation-rejected call', async () => {
-    const records: TelemetryRecord[] = [];
     const ctx = testAgent({
       kaos: createCommandKaos('bad'),
-      telemetry: recordingTelemetry(records),
     });
     ctx.configure({ tools: ['Bash'] });
     await ctx.rpc.setPermission({ mode: 'yolo' });
-    records.length = 0;
 
     // 12 identical calls missing the required "command": each is rejected in
     // preflight. If the breaker did not count them, the turn would keep going
@@ -983,23 +758,14 @@ describe('Agent turn flow', () => {
     await ctx.untilTurnEnd();
 
     expect(ctx.llmCalls).toHaveLength(12);
-    const actions = records
-      .filter((entry) => entry.event === 'tool_call_repeat')
-      .map((entry) => entry.properties?.['action']);
-    expect(actions).toEqual([
-      'none', 'r1', 'r1', 'r2', 'r2', 'r2', 'r3', 'r3', 'r3', 'r3', 'stop',
-    ]);
   });
 
   it('does not force-stop when the malformed argument text keeps changing', async () => {
-    const records: TelemetryRecord[] = [];
     const ctx = testAgent({
       kaos: createCommandKaos('bad'),
-      telemetry: recordingTelemetry(records),
     });
     ctx.configure({ tools: ['Bash'] });
     await ctx.rpc.setPermission({ mode: 'yolo' });
-    records.length = 0;
 
     // 12 rejected calls, each with DIFFERENT malformed raw JSON: all normalize
     // to {} on parse failure, but they are not repeats of the same call, so
@@ -1013,7 +779,6 @@ describe('Agent turn flow', () => {
     await ctx.untilTurnEnd();
 
     expect(ctx.llmCalls).toHaveLength(13);
-    expect(records.filter((entry) => entry.event === 'tool_call_repeat')).toHaveLength(0);
   });
 
   it('fires PostToolUse for same-step dups with the original real output, not the dedup placeholder', async () => {
@@ -1062,36 +827,6 @@ describe('Agent turn flow', () => {
         ['PostToolUse', 'Bash', 'allow'],
         ['PostToolUse', 'Bash', 'allow'],
       ]);
-    });
-  });
-
-  it('tracks failed tool-call telemetry with error taxonomy', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure();
-    records.length = 0;
-
-    ctx.mockNextResponse({
-      type: 'function',
-      id: 'call_missing',
-      name: 'MissingTool',
-      arguments: '{}',
-    });
-    ctx.mockNextResponse({ type: 'text', text: 'done' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Call a missing tool' }] });
-    await ctx.untilTurnEnd();
-
-    expect(records).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({
-        turn_id: 0,
-        tool_name: 'MissingTool',
-        outcome: 'error',
-        dup_type: 'normal',
-        error_type: 'ToolNotFound',
-        duration_ms: expect.any(Number),
-      }),
     });
   });
 
@@ -2231,7 +1966,6 @@ describe('Agent turn flow', () => {
   });
 
   it('treats 401 after force-refresh as provider auth error', async () => {
-    const records: TelemetryRecord[] = [];
     const tokenCalls: Array<boolean | undefined> = [];
     const authKeys: string[] = [];
     const oauthOptions = oauthAgentOptions(
@@ -2258,7 +1992,7 @@ describe('Agent turn flow', () => {
         authKeys.length === 1 ? 'trace-initial-401' : 'trace-replay-401',
       );
     };
-    const ctx = testAgent({ ...oauthOptions, generate, telemetry: recordingTelemetry(records) });
+    const ctx = testAgent({ ...oauthOptions, generate });
     ctx.configure();
     await ctx.rpc.setModel({ model: 'kimi-code' });
     ctx.newEvents();
@@ -2283,12 +2017,6 @@ describe('Agent turn flow', () => {
           }),
         }),
       }),
-    );
-    expect(records.find((record) => record.event === 'api_error')?.properties?.['trace_id']).toBe(
-      'trace-replay-401',
-    );
-    expect(records.find((record) => record.event === 'turn_ended')?.properties?.['trace_id']).toBe(
-      'trace-replay-401',
     );
   });
 
@@ -2319,349 +2047,7 @@ describe('Agent turn flow', () => {
     );
   });
 
-  it.each<ApiErrorTelemetryCase>([
-    {
-      name: '429 status',
-      createError: () => new APIStatusError(429, 'Rate limited', 'req-429'),
-      errorType: 'rate_limit',
-      statusCode: 429,
-    },
-    {
-      name: '401 status',
-      createError: () => new APIStatusError(401, 'Unauthorized', 'req-401'),
-      errorType: 'auth',
-      statusCode: 401,
-    },
-    {
-      name: '403 status',
-      createError: () => new APIStatusError(403, 'Forbidden', 'req-403'),
-      errorType: 'auth',
-      statusCode: 403,
-    },
-    {
-      name: '500 status',
-      createError: () => new APIStatusError(500, 'Internal server error', 'req-500'),
-      errorType: '5xx_server',
-      statusCode: 500,
-    },
-    {
-      name: '400 status',
-      createError: () => new APIStatusError(400, 'Bad request', 'req-400'),
-      errorType: '4xx_client',
-      statusCode: 400,
-    },
-    {
-      name: 'context overflow status',
-      createError: () => new APIStatusError(422, 'Maximum context window exceeded', 'req-422'),
-      errorType: 'context_overflow',
-      statusCode: 422,
-    },
-    {
-      name: 'context overflow token count status',
-      createError: () =>
-        new APIStatusError(
-          400,
-          'input token count 131072 exceeds the maximum number of tokens allowed',
-          'req-token-count',
-        ),
-      errorType: 'context_overflow',
-      statusCode: 400,
-    },
-    {
-      name: 'connection error',
-      createError: () => new APIConnectionError('socket hang up'),
-      errorType: 'network',
-    },
-    {
-      name: 'timeout error',
-      createError: () => new APITimeoutError('request timed out'),
-      errorType: 'timeout',
-    },
-    {
-      name: 'empty response error',
-      createError: () => new APIEmptyResponseError('empty response'),
-      errorType: 'empty_response',
-    },
-    {
-      name: 'generic step error',
-      createError: () => new Error('unexpected step failure'),
-      errorType: 'other',
-    },
-  ])('tracks api_error telemetry for $name', async ({ createError, errorType, statusCode }) => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async () => {
-      throw createError();
-    };
-    const ctx = testAgent({
-      generate,
-      ...singleAttemptAgentOptions(),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure();
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'trigger provider error' }] });
-    await ctx.untilTurnEnd();
-
-    const expectedProperties: Record<string, unknown> = {
-      error_type: errorType,
-      model: 'mock-model',
-      alias: 'mock-model',
-      provider_type: 'kimi',
-      protocol: 'kimi',
-      retryable: expect.any(Boolean),
-      duration_ms: expect.any(Number),
-    };
-    if (statusCode !== undefined) {
-      expectedProperties['status_code'] = statusCode;
-    }
-
-    const record = records.find((candidate) => candidate.event === 'api_error');
-    expect(record).toEqual({
-      event: 'api_error',
-      properties: expect.objectContaining(expectedProperties),
-    });
-    if (statusCode === undefined) {
-      expect(record?.properties).not.toHaveProperty('status_code');
-    }
-  });
-
-  it('tracks api_error with the failed request trace id from the error response', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async () => {
-      throw new APIStatusError(500, 'server exploded', 'req-1', null, 'trace-err-1');
-    };
-    const ctx = testAgent({
-      generate,
-      ...singleAttemptAgentOptions(),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure();
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'trigger provider error' }] });
-    await ctx.untilTurnEnd();
-
-    const record = records.find((candidate) => candidate.event === 'api_error');
-    expect(record?.properties?.['trace_id']).toBe('trace-err-1');
-  });
-
-  it('omits trace_id from api_error when the failure carried no response', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async () => {
-      throw new APIConnectionError('socket hang up');
-    };
-    const ctx = testAgent({
-      generate,
-      ...singleAttemptAgentOptions(),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure();
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'trigger provider error' }] });
-    await ctx.untilTurnEnd();
-
-    const record = records.find((candidate) => candidate.event === 'api_error');
-    expect(record).toBeDefined();
-    expect(record?.properties?.['trace_id']).toBeUndefined();
-  });
-
-  it('attributes api_error to the in-flight request trace on post-headers failures', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async (_provider, _system, _tools, _history, _callbacks, options) => {
-      // Mirror kosong generate(): the trace id callback fires as soon as the
-      // response headers arrive, before the stream body is drained — so a
-      // mid-stream failure has a captured trace but none on the error itself.
-      options?.onTraceId?.('trace-mid-stream');
-      throw new APIEmptyResponseError('empty response');
-    };
-    const ctx = testAgent({
-      generate,
-      ...singleAttemptAgentOptions(),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure();
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'trigger provider error' }] });
-    await ctx.untilTurnEnd();
-
-    const record = records.find((candidate) => candidate.event === 'api_error');
-    expect(record?.properties?.['trace_id']).toBe('trace-mid-stream');
-  });
-
-  it('omits trace_id from api_error when a later step fails before response headers', async () => {
-    const records: TelemetryRecord[] = [];
-    let calls = 0;
-    const generate: GenerateFn = async (_provider, _system, _tools, _history, _callbacks, options) => {
-      calls += 1;
-      if (calls === 1) {
-        options?.onTraceId?.('trace-step-1');
-        return {
-          id: 'mock-step-1',
-          message: {
-            role: 'assistant' as const,
-            content: [{ type: 'text' as const, text: 'running' }],
-            toolCalls: [
-              {
-                type: 'function' as const,
-                id: 'call_traced',
-                name: 'Bash',
-                arguments: '{"command":"printf traced"}',
-              },
-            ],
-          },
-          usage: { inputOther: 1, output: 1, inputCacheRead: 0, inputCacheCreation: 0 },
-          finishReason: 'tool_calls' as const,
-          rawFinishReason: 'tool_calls',
-          traceId: 'trace-step-1',
-        };
-      }
-      // Step 2's request fails before any response headers arrive: neither
-      // the error nor the in-flight capture has a trace, and step 1's trace
-      // must not leak into api_error.
-      throw new APIConnectionError('socket hang up');
-    };
-    const ctx = testAgent({
-      generate,
-      kaos: createCommandKaos('traced'),
-      ...singleAttemptAgentOptions(),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'run' }] });
-    await ctx.untilTurnEnd();
-
-    const record = records.find((candidate) => candidate.event === 'api_error');
-    expect(record).toBeDefined();
-    expect(record?.properties?.['trace_id']).toBeUndefined();
-  });
-
-  it('attributes turn-level telemetry to the failed request trace on error turns', async () => {
-    const records: TelemetryRecord[] = [];
-    let calls = 0;
-    const generate: GenerateFn = async (_provider, _system, _tools, _history, _callbacks, options) => {
-      calls += 1;
-      if (calls === 1) {
-        // Mirror kosong generate(): the trace id callback fires before the
-        // stream is drained, as soon as the response headers arrive.
-        options?.onTraceId?.('trace-step-1');
-        return {
-          id: 'mock-step-1',
-          message: {
-            role: 'assistant' as const,
-            content: [{ type: 'text' as const, text: 'running' }],
-            toolCalls: [
-              {
-                type: 'function' as const,
-                id: 'call_traced',
-                name: 'Bash',
-                arguments: '{"command":"printf traced"}',
-              },
-            ],
-          },
-          usage: { inputOther: 1, output: 1, inputCacheRead: 0, inputCacheCreation: 0 },
-          finishReason: 'tool_calls' as const,
-          rawFinishReason: 'tool_calls',
-          traceId: 'trace-step-1',
-        };
-      }
-      throw new APIStatusError(429, 'rate limited', 'req-2', null, 'trace-fail-2');
-    };
-    const ctx = testAgent({
-      generate,
-      kaos: createCommandKaos('traced'),
-      ...singleAttemptAgentOptions(),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'run' }] });
-    await ctx.untilTurnEnd();
-
-    // The turn failed on step 2's request: turn-level events attribute to the
-    // failed request's trace, not the previous successful step's.
-    const ended = records.find((candidate) => candidate.event === 'turn_ended');
-    expect(ended?.properties?.['reason']).toBe('failed');
-    expect(ended?.properties?.['trace_id']).toBe('trace-fail-2');
-    const interrupted = records.find((candidate) => candidate.event === 'turn_interrupted');
-    expect(interrupted?.properties?.['trace_id']).toBe('trace-fail-2');
-  });
-
-  it('does not reuse the previous step trace when beforeStep fails before a request', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async (_provider, _system, _tools, _history, _callbacks, options) => {
-      options?.onTraceId?.('trace-step-1');
-      return {
-        id: 'mock-step-1',
-        message: {
-          role: 'assistant',
-          content: [{ type: 'text', text: 'running' }],
-          toolCalls: [
-            {
-              type: 'function',
-              id: 'call_traced',
-              name: 'Bash',
-              arguments: '{"command":"printf traced"}',
-            },
-          ],
-        },
-        usage: { inputOther: 1, output: 1, inputCacheRead: 0, inputCacheCreation: 0 },
-        finishReason: 'tool_calls',
-        rawFinishReason: 'tool_calls',
-        traceId: 'trace-step-1',
-      };
-    };
-    const ctx = testAgent({
-      generate,
-      kaos: createCommandKaos('traced'),
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-    let beforeStepCalls = 0;
-    vi.spyOn(ctx.agent.fullCompaction, 'beforeStep').mockImplementation(async () => {
-      beforeStepCalls += 1;
-      if (beforeStepCalls === 2) throw new Error('before step failed');
-    });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'run' }] });
-    await ctx.untilTurnEnd();
-
-    expect(records.find((record) => record.event === 'tool_call')?.properties?.['trace_id']).toBe('trace-step-1');
-    expect(records.find((record) => record.event === 'turn_interrupted')?.properties?.['trace_id']).toBeUndefined();
-    expect(records.find((record) => record.event === 'turn_ended')?.properties?.['trace_id']).toBeUndefined();
-  });
-
-  it('attributes turn-level telemetry to the last failed attempt after retries', async () => {
-    const records: TelemetryRecord[] = [];
-    let calls = 0;
-    const generate: GenerateFn = async () => {
-      calls += 1;
-      throw new APIStatusError(429, 'rate limited', `req-${String(calls)}`, null, `trace-fail-${String(calls)}`);
-    };
-    const ctx = testAgent({
-      generate,
-      initialConfig: {
-        providers: {},
-        loopControl: { maxRetriesPerStep: 2 },
-      },
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure();
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'trigger provider error' }] });
-    await ctx.untilTurnEnd();
-
-    expect(calls).toBe(2);
-    const ended = records.find((candidate) => candidate.event === 'turn_ended');
-    expect(ended?.properties?.['trace_id']).toBe('trace-fail-2');
-    const apiError = records.find((candidate) => candidate.event === 'api_error');
-    expect(apiError?.properties?.['trace_id']).toBe('trace-fail-2');
-  });
-
   it('omits the previous attempt trace when the final retry fails before headers', async () => {
-    const records: TelemetryRecord[] = [];
     let calls = 0;
     const generate: GenerateFn = async () => {
       calls += 1;
@@ -2676,7 +2062,6 @@ describe('Agent turn flow', () => {
         providers: {},
         loopControl: { maxRetriesPerStep: 2 },
       },
-      telemetry: recordingTelemetry(records),
     });
     ctx.configure();
 
@@ -2684,9 +2069,6 @@ describe('Agent turn flow', () => {
     await ctx.untilTurnEnd();
 
     expect(calls).toBe(2);
-    expect(records.find((record) => record.event === 'api_error')?.properties?.['trace_id']).toBeUndefined();
-    expect(records.find((record) => record.event === 'turn_interrupted')?.properties?.['trace_id']).toBeUndefined();
-    expect(records.find((record) => record.event === 'turn_ended')?.properties?.['trace_id']).toBeUndefined();
   });
 
   it('keeps transient retry handling with request-scoped OAuth auth', async () => {
@@ -2793,10 +2175,8 @@ describe('Agent turn flow', () => {
   });
 
   it('cancels an active turn', async () => {
-    const records: TelemetryRecord[] = [];
     const ctx = testAgent({
       kaos: createCommandKaos('should-not-run'),
-      telemetry: recordingTelemetry(records),
     });
     ctx.configure({ tools: ['Bash'] });
 
@@ -2822,12 +2202,7 @@ describe('Agent turn flow', () => {
       messages:
         user: text "Run a command"
     `);
-    records.length = 0;
     await ctx.rpc.cancel({ turnId: 0 });
-    expect(records).toContainEqual({
-      event: 'cancel',
-      properties: { from: 'streaming' },
-    });
 
     expect(await ctx.untilTurnEnd()).toMatchInlineSnapshot(`
       [wire] turn.cancel                 { "turnId": 0, "time": "<time>" }
@@ -2838,16 +2213,6 @@ describe('Agent turn flow', () => {
       [emit] turn.step.interrupted       { "turnId": 0, "step": 1, "reason": "aborted" }
       [emit] turn.ended                  { "turnId": 0, "reason": "cancelled" }
     `);
-    expect(records).toContainEqual({
-      event: 'tool_call',
-      properties: expect.objectContaining({
-        turn_id: 0,
-        tool_name: 'Bash',
-        outcome: 'cancelled',
-        dup_type: 'normal',
-        duration_ms: expect.any(Number),
-      }),
-    });
     await ctx.expectResumeMatches();
   });
 
@@ -3064,13 +2429,6 @@ function mockSubagentHost<T extends Partial<SessionSubagentHost>>(
     delegatableSubagents: vi.fn(() => ({})),
     ...host,
   } as unknown as T & SessionSubagentHost;
-}
-
-interface ApiErrorTelemetryCase {
-  readonly name: string;
-  readonly createError: () => Error;
-  readonly errorType: string;
-  readonly statusCode?: number;
 }
 
 function singleAttemptAgentOptions(): Pick<TestAgentOptions, 'initialConfig'> {

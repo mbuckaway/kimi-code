@@ -2,7 +2,6 @@ import type { ModelCapability } from '#/kosong/contract/capability';
 import type { ContentPart } from '#/kosong/contract/message';
 import { VideoUploadUnsupportedError } from '#/kosong/contract/errors';
 import { inlineVideoPart, isVideoUploadAuthError } from '#/agent/media/videoUpload';
-import type { ITelemetryService } from '#/app/telemetry/telemetry';
 
 import type { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { RuntimeWorkspaceView } from '#/runtime/runtimeWorkspaceView';
@@ -28,7 +27,6 @@ import {
   formatByteSize,
   resolveMaxImageEdgePx,
   resolveReadImageByteBudget,
-  type ImageCompressionTelemetry,
   type ImageCropRegion,
 } from '#/agent/media/image-compress';
 import {
@@ -177,19 +175,15 @@ export class ReadMediaFileTool implements AgentTool<ReadMediaFileInput> {
   readonly name = 'ReadMediaFile' as const;
   readonly description: string;
   readonly parameters: Record<string, unknown> = toInputJsonSchema(ReadMediaFileInputSchema);
-  private readonly compressTelemetry: ImageCompressionTelemetry | undefined;
   private readonly inlineVideoSupported: boolean;
   constructor(
     private readonly runtime: IAgentRuntimeService,
     private readonly workspace: WorkspaceConfig,
     private readonly capabilities: ModelCapability,
     private readonly videoUploader?: VideoUploader,
-    telemetry?: ITelemetryService,
     inlineVideoSupported?: boolean,
   ) {
     this.description = buildDescription(capabilities);
-    this.compressTelemetry =
-      telemetry === undefined ? undefined : { client: telemetry, source: 'read_media' };
     this.inlineVideoSupported = inlineVideoSupported ?? false;
   }
 
@@ -376,7 +370,6 @@ export class ReadMediaFileTool implements AgentTool<ReadMediaFileInput> {
         if (args.region !== undefined) {
           const outcome = await cropImageForModel(data, fileType.mimeType, args.region, {
             skipResize: args.full_resolution === true,
-            telemetry: this.compressTelemetry,
           });
           if (!outcome.ok) {
             return { isError: true, output: `Cannot read region from "${args.path}": ${outcome.error}` };
@@ -420,7 +413,6 @@ export class ReadMediaFileTool implements AgentTool<ReadMediaFileInput> {
           const compressed = await compressImageForModel(data, fileType.mimeType, {
             byteBudget: readByteBudget,
             maxEdge,
-            telemetry: this.compressTelemetry,
           });
           if (
             compressed.finalByteLength > readByteBudget ||

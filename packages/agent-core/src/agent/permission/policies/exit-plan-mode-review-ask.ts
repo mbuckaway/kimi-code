@@ -24,9 +24,6 @@ export class ExitPlanModeReviewAskPermissionPolicy implements PermissionPolicy {
     const display = context.execution.display;
     if (display?.kind !== 'plan_review') return;
     if (display.plan.trim().length === 0) return;
-    this.agent.telemetry.track('plan_submitted', {
-      has_options: display.options !== undefined && display.options.length >= 2,
-    });
     return {
       kind: 'ask',
       reason: {
@@ -53,15 +50,6 @@ export class ExitPlanModeReviewAskPermissionPolicy implements PermissionPolicy {
       return { kind: 'result' as const, syntheticResult: failed };
     }
 
-    if (result.selectedLabel !== undefined && result.selectedLabel.length > 0) {
-      this.agent.telemetry.track('plan_resolved', {
-        outcome: 'approved',
-        chosen_option: result.selectedLabel,
-      });
-    } else {
-      this.agent.telemetry.track('plan_resolved', { outcome: 'approved' });
-    }
-
     const optionPrefix =
       selected === undefined
         ? ''
@@ -78,8 +66,6 @@ export class ExitPlanModeReviewAskPermissionPolicy implements PermissionPolicy {
   }
 
   private rejectedExitPlanModeApprovalResult(result: ApprovalResponse) {
-    this.trackRejectedPlanResolution(result);
-
     if (result.decision === 'cancelled') {
       return {
         kind: 'result' as const,
@@ -137,29 +123,6 @@ export class ExitPlanModeReviewAskPermissionPolicy implements PermissionPolicy {
         output: `Failed to exit plan mode: ${message}`,
       };
     }
-  }
-
-  private trackRejectedPlanResolution(result: ApprovalResponse): void {
-    if (result.decision === 'cancelled') {
-      this.agent.telemetry.track('plan_resolved', { outcome: 'dismissed' });
-      return;
-    }
-
-    if (result.selectedLabel === 'Reject and Exit') {
-      this.agent.telemetry.track('plan_resolved', { outcome: 'rejected_and_exited' });
-      return;
-    }
-
-    const feedback = result.feedback ?? '';
-    if (result.selectedLabel === 'Revise' || feedback.length > 0) {
-      this.agent.telemetry.track('plan_resolved', {
-        outcome: 'revise',
-        has_feedback: feedback.length > 0,
-      });
-      return;
-    }
-
-    this.agent.telemetry.track('plan_resolved', { outcome: 'rejected' });
   }
 }
 

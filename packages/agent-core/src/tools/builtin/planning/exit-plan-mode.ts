@@ -117,7 +117,7 @@ export class ExitPlanModeTool implements BuiltinTool<ExitPlanModeInput> {
     return display;
   }
 
-  private async execution(args: ExitPlanModeInput): Promise<ExecutableToolResult> {
+  private async execution(_args: ExitPlanModeInput): Promise<ExecutableToolResult> {
     if (!this.agent.planMode.isActive) {
       return {
         isError: true,
@@ -128,10 +128,6 @@ export class ExitPlanModeTool implements BuiltinTool<ExitPlanModeInput> {
 
     const resolvedPlan = await this.resolvePlan();
     if (!resolvedPlan.ok) return resolvedPlan.error;
-
-    this.agent.telemetry.track('plan_submitted', {
-      has_options: args.options !== undefined && args.options.length >= 2,
-    });
 
     const failed = this.exitPlanMode();
     if (failed !== undefined) return failed;
@@ -144,14 +140,12 @@ export class ExitPlanModeTool implements BuiltinTool<ExitPlanModeInput> {
     // session allow/ask rule — an explicit user decision that keeps the
     // user-approved wording.
     if (this.agent.permission.mode === 'auto') {
-      this.agent.telemetry.track('plan_resolved', { outcome: 'auto_approved' });
       return {
         isError: false,
         output: `Exited plan mode. ${formatAutoApprovedPlanForOutput(resolvedPlan.plan, resolvedPlan.path)}`,
       };
     }
 
-    this.agent.telemetry.track('plan_resolved', { outcome: 'approved' });
     return {
       isError: false,
       output: `Exited plan mode. ${formatPlanForOutput(resolvedPlan.plan, resolvedPlan.path)}`,

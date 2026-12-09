@@ -13,7 +13,6 @@ import {
   MAX_CRON_JOBS_PER_SESSION,
   type CronCreateInput,
 } from '../../../src/tools/cron/cron-create';
-import { CRON_SCHEDULED } from '../../../src/tools/cron/telemetry-events';
 import type {
   ExecutableToolErrorResult,
   ExecutableToolResult,
@@ -161,11 +160,6 @@ describe('CronCreateTool', () => {
     `);
 
     expect(manager.store.list()).toHaveLength(1);
-    expect(stub.telemetryCalls).toHaveLength(1);
-    expect(stub.telemetryCalls[0]!.event).toBe(CRON_SCHEDULED);
-    expect(stub.telemetryCalls[0]!.props).toEqual({
-      recurring: true,
-    });
   });
 
   it('renders nextFireAt in local time with an explicit offset', async () => {
@@ -205,9 +199,6 @@ describe('CronCreateTool', () => {
     const tasks = manager.store.list();
     expect(tasks).toHaveLength(1);
     expect(tasks[0]!.recurring).toBe(false);
-
-    expect(stub.telemetryCalls).toHaveLength(1);
-    expect(stub.telemetryCalls[0]!.props).toMatchObject({ recurring: false });
   });
 
   it('rejects an unparseable cron expression', async () => {
@@ -224,7 +215,6 @@ describe('CronCreateTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('rejects a legal-but-never-fires cron expression', async () => {
@@ -242,7 +232,6 @@ describe('CronCreateTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('returns an error when KIMI_DISABLE_CRON=1', async () => {
@@ -260,7 +249,6 @@ describe('CronCreateTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('refuses to schedule past the session cap', async () => {
@@ -288,7 +276,6 @@ describe('CronCreateTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(MAX_CRON_JOBS_PER_SESSION);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('rejects prompts above the 8 KiB byte budget (multi-byte input)', async () => {
@@ -309,7 +296,6 @@ describe('CronCreateTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('documents empty-prompt handling as a loop-layer concern', () => {
@@ -487,7 +473,6 @@ describe('CronCreateTool', () => {
       const msg = assertError(result);
       expect(msg).toContain('more than a year out');
       expect(manager.store.list()).toHaveLength(0);
-      expect(stub.telemetryCalls).toHaveLength(0);
     });
 
     it('accepts a recurring task whose next fire happens to be a year out', async () => {

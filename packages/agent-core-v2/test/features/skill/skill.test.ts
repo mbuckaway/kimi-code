@@ -24,7 +24,6 @@ import {
   SkillToolInputSchema,
 } from '#/features/skill/tools/skill';
 import { SkillTool } from '#/features/skill/tools/skillTool';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import type { Turn } from '#/agent/loop/loop';
 import { executeTool } from '../../tools/fixtures/execute-tool';
@@ -116,9 +115,7 @@ describe('SkillRuntime', () => {
         reg.definePartialInstance(IAgentLoopService, {
           status: () => ({ state: 'idle', activeTurnId: undefined, pendingTurnIds: [], hasPendingRequests: false, activeTraceId: undefined }),
         });
-        registerTestAgentWireServices(reg, 'wire/skill-test');
-        reg.definePartialInstance(ITelemetryService, { track: () => {}, track2: () => {} });
-        reg.definePartialInstance(IAgentToolRegistryService, {
+        registerTestAgentWireServices(reg, 'wire/skill-test');        reg.definePartialInstance(IAgentToolRegistryService, {
           register: () => ({ dispose: () => {} }),
         });
         reg.definePartialInstance(ISessionMetadata, {
@@ -203,9 +200,7 @@ describe('SkillTool', () => {
         reg.definePartialInstance(IAgentLoopService, {
           status: () => ({ state: 'idle', activeTurnId: undefined, pendingTurnIds: [], hasPendingRequests: false, activeTraceId: undefined }),
         });
-        registerTestAgentWireServices(reg, 'wire/skill-test');
-        reg.definePartialInstance(ITelemetryService, { track: () => {}, track2: () => {} });
-        reg.definePartialInstance(IAgentToolRegistryService, {
+        registerTestAgentWireServices(reg, 'wire/skill-test');        reg.definePartialInstance(IAgentToolRegistryService, {
           register: () => ({ dispose: () => {} }),
         });
         reg.definePartialInstance(ISessionMetadata, {

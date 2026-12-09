@@ -40,7 +40,6 @@ Packages:
 | `kosong` | The v1 LLM/provider abstraction layer (message types, `ChatProvider`, capability matrix). |
 | `kaos` | Execution-environment abstraction (process/file ops, SSH, login-shell resolution) used by v1 and the SDK. |
 | `oauth` | Kimi platform OAuth (device flow, token state/storage, userinfo/usage). |
-| `telemetry` | Client-side telemetry (event client, sinks, crash handling). |
 | `transcript` | Isomorphic transcript rendering data layer (agent-granular store, idempotent ops, subscriptions, view registry). |
 | `pi-tui` | The in-repo terminal UI library ("TUI library with differential rendering"). |
 | `minidb` | Embedded JSON document store (KV with WAL + snapshot persistence) used for the global search index and GUI store. |
@@ -117,11 +116,10 @@ A DI × Scope architecture that replaces the flat DI graph with scoped lifetimes
 
 Sessions are the unit of conversation and state. v2 persists through `IFileSystemStorageService` rooted at `KIMI_CODE_HOME` (directories created 0700/0600): session metadata as atomic docs, wire records as append-logs, blobs, plus the session index. Session export produces a zip. The global search index lives in a MiniDb at `<home>/search-index`, run inline or in a worker thread.
 
-## 6. LLM providers, OAuth, telemetry
+## 6. LLM providers, OAuth
 
 - **Providers/models**: resolved from config (`config.toml` sections) through the model catalog; the browser and CLI both read `GET /api/v1/models` / `/api/v1/providers`. v2 ships providers for Anthropic, Google GenAI, OpenAI, and Kimi (`packages/agent-core-v2/src/kosong/`).
 - **OAuth**: `packages/oauth` implements the Kimi platform OAuth device flow, token storage, and userinfo/usage endpoints; managed credentials drive `kimi login` and the platform usage display.
-- **Telemetry**: `packages/telemetry` sends event batches with crash handling; the CLI initializes it at boot (`apps/kimi-code/src/cli/telemetry.ts`).
 
 ## 7. Skills, plugins, MCP
 

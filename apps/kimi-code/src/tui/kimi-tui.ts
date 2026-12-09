@@ -408,10 +408,6 @@ export class KimiTUI {
    */
   public exitForegroundTask: ((exitCode: number) => Promise<void>) | undefined;
 
-  track(event: string, properties?: Parameters<KimiHarness['track']>[1]): void {
-    this.harness.track(event, properties);
-  }
-
   constructor(harness: KimiHarness, startupInput: KimiTUIStartupInput) {
     this.harness = harness;
     this.staging = new StagingLeaseTracker({
@@ -424,9 +420,6 @@ export class KimiTUI {
           ...fileIds.map((fileId) => this.harness.deleteFile(fileId).catch(() => undefined)),
           ...paths.map((path) => unlink(path).catch(() => undefined)),
         ]);
-      },
-      warn: (message) => {
-        this.track('staging_lease_invariant', { message });
       },
     });
     const tuiOptions: KimiTUIOptions = {
@@ -1264,8 +1257,6 @@ export class KimiTUI {
     this.setAppState({ streamingPhase: 'shell' });
     this.state.ui.requestRender();
 
-    this.track('shell_command');
-
     void session.runShellCommand(command, { commandId }).then(
       ({ stdout, stderr, isError, backgrounded }) => {
         this.finishShellOutput(commandId, stdout, stderr, isError, backgrounded);
@@ -1716,7 +1707,6 @@ export class KimiTUI {
       mode,
       inlineSkillActivations: options?.inlineSkillActivations,
     });
-    this.track('input_queue');
   }
 
   beginSessionRequest(): void {
@@ -1941,7 +1931,6 @@ export class KimiTUI {
         skillArgs: rewrite.text,
       });
       this.staging.releaseRecalled([...rewrite.imageAttachmentIds], rewrite.stagingPaths);
-      this.track('input_queue');
       this.updateQueueDisplay();
       this.state.ui.requestRender();
       return;
@@ -2433,7 +2422,6 @@ export class KimiTUI {
     // before the engine's intake can read it.
     if (previous !== undefined) this.staging.releaseAll();
     this.session = session;
-    this.harness.setTelemetryContext({ sessionId: session.id });
     this.registerSessionHandlers(session);
     this.syncAdditionalDirs(session);
     // Seed the wire staleness baseline for the newly active session (fresh
@@ -2522,7 +2510,6 @@ export class KimiTUI {
     this.session = undefined;
     this.state.swarmModeEntry = undefined;
     this.state.supermoonPreviousEffort = undefined;
-    this.harness.setTelemetryContext({ sessionId: null });
     this.setAppState({ goal: null });
     return previous;
   }
@@ -2770,7 +2757,6 @@ export class KimiTUI {
 
     this.resetSessionRuntime();
     this.session = session;
-    this.harness.setTelemetryContext({ sessionId: session.id });
     this.registerSessionHandlers(session);
     await this.syncRuntimeState(session);
     this.updateTerminalTitle();

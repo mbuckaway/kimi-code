@@ -303,7 +303,7 @@ const defaultInstallProxyDeps: InstallProxyDeps = {
 
 /**
  * Install the proxy dispatcher as the process-wide undici dispatcher so every
- * `fetch` — LLM SDKs, in-process MCP HTTP, telemetry, OAuth, web tools, update
+ * `fetch` — LLM SDKs, in-process MCP HTTP, OAuth, web tools, update
  * checks, downloads — honors the proxy. Call once at process startup, before
  * any network use. No-op (returns `false`) when no proxy variable is set.
  */

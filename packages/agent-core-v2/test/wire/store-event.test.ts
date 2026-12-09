@@ -9,7 +9,6 @@ import type { ContentPart } from '#/kosong/contract/message';
 import { Event2 } from '#/app/event/event2';
 import { IEventBus } from '#/app/event/eventBus';
 import { EventBusService } from '#/app/event/eventBusService';
-import { noopTelemetryService } from '#/app/telemetry/telemetry';
 import { SyncDescriptor } from '#/_base/di/descriptors';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { AppendLogStore } from '#/persistence/backends/node-fs/appendLogStore';
@@ -168,7 +167,6 @@ describe('restore from a corrupted journal', () => {
       eventBus: bus,
       storage,
       logger: noopLogger,
-      telemetry: noopTelemetryService,
     });
     const dispatcher = registerTestEventDispatcher(ix);
     const agentState = ix.get(IAgentStateService);

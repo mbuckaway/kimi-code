@@ -48,13 +48,6 @@ export type PromptInput = readonly PromptPart[];
 export type EmptyPayload = {};
 export type SessionMetadataPatch = Partial<Omit<SessionMeta, 'agents' | 'additionalDirs'>>;
 
-export interface ClientTelemetryInfo {
-  readonly id?: string | undefined;
-  readonly name?: string | undefined;
-  readonly version?: string | undefined;
-  readonly uiMode?: string | undefined;
-}
-
 export interface CreateSessionPayload {
   readonly id?: string | undefined;
   readonly workDir: string;
@@ -64,7 +57,6 @@ export interface CreateSessionPayload {
   readonly metadata?: JsonObject | undefined;
   readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
   readonly additionalDirs?: readonly string[];
-  readonly client?: ClientTelemetryInfo | undefined;
   readonly drainAgentTasksOnStop?: boolean;
   /** Main-agent profile name (`--agent`): a builtin or agentfile-defined profile. */
   readonly agentProfile?: string;

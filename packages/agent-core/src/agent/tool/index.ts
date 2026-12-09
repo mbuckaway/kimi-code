@@ -334,7 +334,6 @@ export class ToolManager {
               );
               return mcpResultToExecutableOutput(result, qualified, {
                 originalsDir: this.agent.mediaOriginalsDir,
-                telemetry: this.agent.telemetry,
                 // Resolved per call so a config reload applies immediately.
                 maxImageEdgePx: this.agent.imageLimits?.maxEdgePx(),
               });
@@ -801,8 +800,8 @@ export class ToolManager {
         new b.ReadTool(kaos, workspace),
         new b.WriteTool(kaos, workspace),
         new b.EditTool(kaos, workspace),
-        new b.GrepTool(kaos, workspace, this.agent.telemetry),
-        new b.GlobTool(kaos, workspace, this.agent.telemetry),
+        new b.GrepTool(kaos, workspace),
+        new b.GlobTool(kaos, workspace),
         new b.BashTool(kaos, cwd, background, {
           allowBackground,
           autoBackgroundOnTimeout:
@@ -815,7 +814,6 @@ export class ToolManager {
             workspace,
             modelCapabilities,
             videoUploader,
-            this.agent.telemetry,
             this.agent.imageLimits,
             imageUploader,
           ),
@@ -963,41 +961,13 @@ export class ToolManager {
     const withAuth = this.agent.modelProvider?.resolveAuth?.(modelAlias, {
       log: this.agent.log,
     });
-    const baseProps = this.videoUploadTelemetryProps(modelAlias);
     const upload =
       withAuth === undefined
         ? (input: b.ImageUploadInput, signal?: AbortSignal) => uploadImage(input, { signal })
         : (input: b.ImageUploadInput, signal?: AbortSignal) =>
             withAuth((auth) => uploadImage(input, { auth, signal }));
 
-    return async (input, options) => {
-      const startedAt = Date.now();
-      const base = {
-        ...baseProps,
-        mime_type: input.mimeType,
-        size_bytes: input.data.length,
-      };
-      const track = (props: Record<string, string | number | boolean | undefined>): void => {
-        try {
-          this.agent.telemetry.track('image_upload', props);
-        } catch {
-          // Telemetry must never affect the upload outcome.
-        }
-      };
-      try {
-        const part = await upload(input, options?.signal);
-        track({ ...base, outcome: 'success', duration_ms: Date.now() - startedAt });
-        return part;
-      } catch (error) {
-        track({
-          ...base,
-          outcome: 'error',
-          duration_ms: Date.now() - startedAt,
-          error_type: error instanceof Error ? error.name : 'Unknown',
-        });
-        throw error;
-      }
-    };
+    return (input, options) => upload(input, options?.signal);
   }
 
   private createVideoUploader(provider: ChatProvider): b.VideoUploader | undefined {
@@ -1008,59 +978,13 @@ export class ToolManager {
     const withAuth = this.agent.modelProvider?.resolveAuth?.(modelAlias, {
       log: this.agent.log,
     });
-    const baseProps = this.videoUploadTelemetryProps(modelAlias);
     const upload =
       withAuth === undefined
         ? (input: b.VideoUploadInput, signal?: AbortSignal) => uploadVideo(input, { signal })
         : (input: b.VideoUploadInput, signal?: AbortSignal) =>
             withAuth((auth) => uploadVideo(input, { auth, signal }));
 
-    return async (input, options) => {
-      const startedAt = Date.now();
-      const base = {
-        ...baseProps,
-        mime_type: input.mimeType,
-        size_bytes: input.data.length,
-      };
-      const track = (props: Record<string, string | number | boolean | undefined>): void => {
-        try {
-          this.agent.telemetry.track('video_upload', props);
-        } catch {
-          // Telemetry must never affect the upload outcome.
-        }
-      };
-      try {
-        const part = await upload(input, options?.signal);
-        track({ ...base, outcome: 'success', duration_ms: Date.now() - startedAt });
-        return part;
-      } catch (error) {
-        track({
-          ...base,
-          outcome: 'error',
-          duration_ms: Date.now() - startedAt,
-          error_type: error instanceof Error ? error.name : 'Unknown',
-        });
-        throw error;
-      }
-    };
-  }
-
-  private videoUploadTelemetryProps(modelAlias: string): {
-    provider_type?: string;
-    protocol?: string;
-    model: string;
-  } {
-    try {
-      const resolved = this.agent.modelProvider?.resolveProviderConfig(modelAlias);
-      if (resolved === undefined) return { model: modelAlias };
-      return {
-        model: modelAlias,
-        provider_type: resolved.type,
-        protocol: resolved.protocol ?? resolved.type,
-      };
-    } catch {
-      return { model: modelAlias };
-    }
+    return (input, options) => upload(input, options?.signal);
   }
 
   get loopTools(): readonly ExecutableTool[] {

@@ -12,11 +12,9 @@ import {
 } from '#/agent/profile/profile';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { AgentStateService } from '#/agent/state/agentStateService';
-import { IAgentTelemetryContextService } from '#/app/telemetry/agentTelemetryContext';
 import { IAgentToolApprovalService } from '#/agent/toolApproval/toolApproval';
 import { IAgentToolExecutorService } from '#/agent/toolExecutor/toolExecutor';
 import { IConfigService } from '#/app/config/config';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IEventBus } from '#/app/event/eventBus';
 import { UNKNOWN_CAPABILITY } from '#/kosong/contract/capability';
 import { IModelCatalog } from '#/kosong/model/catalog';
@@ -33,7 +31,6 @@ import { createFakeHostFs } from '../../tools/fixtures/fake-exec';
 import { registerTestAgentWireServices } from '../../wire/stubs';
 import { stubPermissionModeService } from '../../agent/permissionMode/stubs';
 import { stubToolExecutorEvents } from '../../agent/toolExecutor/stubs';
-import { recordingTelemetry } from '../../app/telemetry/stubs';
 import { stubModelCatalog, type StubModelSpec } from '../model/stubs';
 
 const SESSION_DIR = '/session';
@@ -116,9 +113,7 @@ describe('AgentPlanService plan/default model flip', () => {
         reg.defineInstance(IAgentLifecycleService, {
           onDidCreateScope: () => ({ dispose: () => {} }),
           handleOf: () => undefined,
-        } as unknown as IAgentLifecycleService);
-        reg.definePartialInstance(IAgentTelemetryContextService, { set: () => {} });
-        reg.defineInstance(
+        } as unknown as IAgentLifecycleService);        reg.defineInstance(
           IHostFileSystem,
           createFakeHostFs({
             mkdir: vi.fn().mockResolvedValue(undefined),
@@ -132,9 +127,7 @@ describe('AgentPlanService plan/default model flip', () => {
         reg.definePartialInstance(IAgentToolApprovalService, {
           formatDenyMessage: (message: string) => message,
         });
-        reg.defineInstance(IAgentPermissionModeService, stubPermissionModeService(() => 'auto'));
-        reg.defineInstance(ITelemetryService, recordingTelemetry([]));
-        reg.defineInstance(IAgentStateService, new AgentStateService());
+        reg.defineInstance(IAgentPermissionModeService, stubPermissionModeService(() => 'auto'));        reg.defineInstance(IAgentStateService, new AgentStateService());
         reg.define(IAgentPlanService, AgentPlanService);
       },
     });

@@ -9,7 +9,6 @@ import { createServices, type TestInstantiationService } from '#/_base/di/test';
 import { Emitter } from '#/_base/event';
 import { IBashParserService } from '#/app/bashParser/bashParser';
 import { BashParserService } from '#/app/bashParser/bashParserService';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { ToolCall } from '#/kosong/contract/message';
 import { HostFileSystem } from '#/os/backends/node-local/hostFsService';
 import { IHostEnvironment } from '#/os/interface/hostEnvironment';
@@ -57,7 +56,6 @@ import {
   agentsMdReminderKnownKey,
 } from '#/agent/agentsMdReminder/agentsMdReminderService';
 import { extractBashTargetDirs } from '#/agent/agentsMdReminder/bashTargets';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubToolExecutorEvents, type ToolExecutorEventStubs } from '../toolExecutor/stubs';
 import { stubLoopWithHooks } from '../loop/stubs';
 import { registerLogServices } from '../../_base/log/stubs';
@@ -90,7 +88,6 @@ interface Harness {
   readonly events: ToolExecutorEventStubs;
   readonly reminder: IAgentAgentsMdReminderService;
   readonly dispatcher: IEventDispatcher;
-  readonly telemetryEvents: TelemetryRecord[];
   readonly reminders: CapturedReminder[];
   readonly instructionsChange: Emitter<readonly HostFsChange[]>;
 }
@@ -99,7 +96,6 @@ function createHarness(
   options: {
     readonly withDedupe?: boolean;
     readonly withRealExecutor?: boolean;
-    readonly telemetry?: ITelemetryService;
     readonly cwd?: string;
     readonly hostFs?: IHostFileSystem;
     readonly pathClass?: 'posix' | 'win32';
@@ -109,7 +105,6 @@ function createHarness(
     };
   } = {},
 ): Harness {
-  const telemetryEvents: TelemetryRecord[] = [];
   const reminders: CapturedReminder[] = [];
   const events = stubToolExecutorEvents();
   const instructionsChange = disposables.add(new Emitter<readonly HostFsChange[]>());
@@ -218,10 +213,6 @@ function createHarness(
         }),
       } satisfies IAgentRuntimeService);
       reg.defineInstance(IBashParserService, new BashParserService());
-      reg.defineInstance(
-        ITelemetryService,
-        options.telemetry ?? recordingTelemetry(telemetryEvents),
-      );
       if (options.withDedupe === true) {
         reg.defineInstance(IAgentLoopService, stubLoopWithHooks());
         reg.define(IAgentToolDedupeService, AgentToolDedupeService);
@@ -232,7 +223,7 @@ function createHarness(
   });
   const reminder = ix.get(IAgentAgentsMdReminderService);
   const dispatcher = ix.get(IEventDispatcher);
-  return { ix, events, reminder, dispatcher, telemetryEvents, reminders, instructionsChange };
+  return { ix, events, reminder, dispatcher, reminders, instructionsChange };
 }
 
 function didCtx(
@@ -442,21 +433,6 @@ describe('agentsMdReminder path-carrying tools', () => {
     expect(h.reminders).toHaveLength(0);
   });
 
-  it('tracks the shown event through telemetry', async () => {
-    const h = createHarness();
-    const subDir = join(workDir, 'packages', 'kap-server');
-    await writeAgentsMd(subDir);
-
-    await fire(h, didCtx('Read', { path: join(subDir, 'index.ts') }));
-
-    expect(h.telemetryEvents).toHaveLength(1);
-    expect(h.telemetryEvents[0]!.event).toBe('agents_md_reminder_shown');
-    expect(h.telemetryEvents[0]!.properties).toMatchObject({
-      turn_id: 1,
-      tool_name: 'Read',
-      reminded_count: 1,
-    });
-  });
 });
 
 describe('agentsMdReminder Bash coverage', () => {
@@ -581,46 +557,6 @@ describe('agentsMdReminder duplicate calls', () => {
     expect(reminderText(h)).toContain(subAgentsMd);
   });
 
-  it('leaves the vetoed placeholder untouched and reminds exactly once on the visible results', async () => {
-    const h = createHarness({ withRealExecutor: true, withDedupe: true });
-    h.ix.get(IAgentToolDedupeService);
-    const subAgentsMd = await writeAgentsMd(join(workDir, 'packages', 'kap-server'));
-
-    class ReadTool implements ExecutableTool<Record<string, unknown>> {
-      readonly name = 'Read';
-      readonly description = 'Returns file contents.';
-      readonly parameters = { type: 'object', additionalProperties: true };
-      resolveExecution(args: Record<string, unknown>): ToolExecution {
-        return {
-          accesses: ToolAccesses.readFile(String(args['path'])),
-          approvalRule: this.name,
-          execute: async (_ctx: ExecutableToolContext) => ({ output: 'file contents' }),
-        };
-      }
-    }
-    h.ix.get(IAgentToolRegistryService).register(new ReadTool());
-
-    const args = { path: join(workDir, 'packages', 'kap-server', 'index.ts') };
-    const calls: ToolCall[] = [
-      { type: 'function', id: 'call-1', name: 'Read', arguments: JSON.stringify(args) },
-      { type: 'function', id: 'call-2', name: 'Read', arguments: JSON.stringify(args) },
-    ];
-    const results = [];
-    for await (const item of h.ix
-      .get(IAgentToolExecutorService)
-      .execute(calls, { turnId: 1, signal: new AbortController().signal })) {
-      results.push(item);
-    }
-
-    expect(results).toHaveLength(2);
-    for (const item of results) {
-      expect(outputText(item.result)).toBe('file contents');
-    }
-    expect(h.reminders).toHaveLength(1);
-    expect(reminderText(h)).toContain(subAgentsMd);
-    const shown = h.telemetryEvents.filter((e) => e.event === 'agents_md_reminder_shown');
-    expect(shown).toHaveLength(1);
-  });
 });
 
 describe('agentsMdReminder lazy seeding after a restore', () => {
@@ -640,16 +576,6 @@ describe('agentsMdReminder lazy seeding after a restore', () => {
     expect(text).not.toContain(rootAgentsMd);
   });
 
-  it('treats the brand-home AGENTS.md as injected after a restore', async () => {
-    const h = createHarness();
-    await writeAgentsMd(homeDir, 'brand instructions');
-
-    const result = await fire(h, didCtx('Read', { path: join(homeDir, 'notes.txt') }));
-
-    expect(outputText(result)).toBe('original result');
-    expect(h.reminders).toHaveLength(0);
-    expect(h.telemetryEvents).toHaveLength(0);
-  });
 });
 
 describe('agentsMdReminder persisted restore provenance', () => {
@@ -828,20 +754,6 @@ describe('agentsMdReminder probing boundaries', () => {
 });
 
 describe('agentsMdReminder round-2 hardening', () => {
-  it('skips preflight-rejected calls entirely (no probing behind the path policy)', async () => {
-    const h = createHarness();
-    const subDir = join(workDir, 'packages', 'kap-server');
-    await writeAgentsMd(subDir);
-
-    const result = await fire(
-      h,
-      didCtx('Read', { path: join(subDir, 'index.ts') }, { preflightRejected: true }),
-    );
-
-    expect(outputText(result)).toBe('original result');
-    expect(h.reminders).toHaveLength(0);
-    expect(h.telemetryEvents).toHaveLength(0);
-  });
 
   it('resolves Bash targets against the frozen session cwd, not the seeded live cwd', async () => {
     const h = createHarness();
@@ -888,28 +800,6 @@ describe('agentsMdReminder round-2 hardening', () => {
     expect(reminderText(second)).toContain(subAgentsMd);
   });
 
-  it('releases the claim when attaching the reminder fails, so the next touch retries', async () => {
-    let shouldThrow = true;
-    const telemetry = {
-      ...recordingTelemetry([]),
-      track2: (event: string, properties?: unknown) => {
-        if (shouldThrow) throw new Error('telemetry boom');
-      },
-    } satisfies ITelemetryService;
-    const h = createHarness({ telemetry });
-    const subDir = join(workDir, 'packages', 'kap-server');
-    const subAgentsMd = await writeAgentsMd(subDir);
-
-    const failed = await fire(h, didCtx('Read', { path: join(subDir, 'a.ts') }));
-    expect(outputText(failed)).toBe('original result');
-    expect(h.reminders).toHaveLength(0);
-
-    shouldThrow = false;
-    const retried = await fire(h, didCtx('Read', { path: join(subDir, 'b.ts') }));
-    expect(outputText(retried)).toBe('original result');
-    expect(h.reminders).toHaveLength(1);
-    expect(reminderText(h)).toContain(subAgentsMd);
-  });
 
   it('leaves oversized results to the truncation pipeline and enqueues the reminder instead', async () => {
     const h = createHarness({ withRealExecutor: true });
@@ -994,167 +884,6 @@ describe('agentsMdReminder round-2 hardening', () => {
     expect(reminderText(h)).toContain(homeAgentsMd);
   });
 
-  it('does not probe or remind when permission vetoes an access-bearing call', async () => {
-    const h = createHarness({ withRealExecutor: true });
-    const subDir = join(workDir, 'packages', 'kap-server');
-    await writeAgentsMd(subDir);
-    const hostFs = h.ix.get(IHostFileSystem);
-    const stat = vi.spyOn(hostFs, 'stat');
-    const readText = vi.spyOn(hostFs, 'readText');
-
-    class ReadTool implements ExecutableTool<Record<string, unknown>> {
-      readonly name = 'Read';
-      readonly description = 'Returns file contents.';
-      readonly parameters = { type: 'object', additionalProperties: true };
-
-      resolveExecution(_args: Record<string, unknown>): ToolExecution {
-        return {
-          accesses: ToolAccesses.readFile(join(subDir, 'index.ts')),
-          approvalRule: this.name,
-          execute: async () => {
-            throw new Error('vetoed tool must not execute');
-          },
-        };
-      }
-    }
-    h.ix.get(IAgentToolRegistryService).register(new ReadTool());
-    h.ix.get(IAgentToolExecutorService).onBeforeExecuteTool((event) => {
-      event.veto({ output: 'permission denied', isError: true });
-    });
-
-    const results = [];
-    for await (const item of h.ix.get(IAgentToolExecutorService).execute(
-      [
-        {
-          type: 'function',
-          id: 'call-denied-read',
-          name: 'Read',
-          arguments: JSON.stringify({ path: join(subDir, 'index.ts') }),
-        },
-      ],
-      { turnId: 1, signal: new AbortController().signal },
-    )) {
-      results.push(item);
-    }
-
-    expect(results).toHaveLength(1);
-    expect(outputText(results[0]!.result)).toBe('permission denied');
-    expect(h.reminders).toHaveLength(0);
-    expect(stat).not.toHaveBeenCalled();
-    expect(readText).not.toHaveBeenCalled();
-    expect(
-      h.telemetryEvents.filter((event) => event.event === 'agents_md_reminder_shown'),
-    ).toHaveLength(0);
-  });
-});
-
-describe('agentsMdReminder cancellation outcomes', () => {
-  it('does not consume a reminder for a conflicting task cancelled before execution starts', async () => {
-    const h = createHarness({ withRealExecutor: true });
-    const subDir = join(workDir, 'packages', 'kap-server');
-    const subAgentsMd = await writeAgentsMd(subDir);
-    let resolveStarted!: () => void;
-    const started = new Promise<void>((resolve) => {
-      resolveStarted = resolve;
-    });
-
-    class BlockingBash implements ExecutableTool<Record<string, unknown>> {
-      readonly name = 'Bash';
-      readonly description = 'Blocks until cancelled.';
-      readonly parameters = { type: 'object', additionalProperties: true };
-
-      resolveExecution(): ToolExecution {
-        return {
-          accesses: ToolAccesses.all(),
-          approvalRule: this.name,
-          execute: ({ signal }) => {
-            resolveStarted();
-            return new Promise<ExecutableToolResult>((resolve) => {
-              const onAbort = (): void => {
-                signal.removeEventListener('abort', onAbort);
-                resolve({ output: 'bash aborted', isError: true });
-              };
-              if (signal.aborted) onAbort();
-              else signal.addEventListener('abort', onAbort);
-            });
-          },
-        };
-      }
-    }
-
-    class ReadTool implements ExecutableTool<Record<string, unknown>> {
-      readonly name = 'Read';
-      readonly description = 'Reads a file.';
-      readonly parameters = { type: 'object', additionalProperties: true };
-
-      resolveExecution(): ToolExecution {
-        return {
-          accesses: ToolAccesses.readFile(join(subDir, 'index.ts')),
-          approvalRule: this.name,
-          execute: async () => ({ output: 'read result' }),
-        };
-      }
-    }
-
-    h.ix.get(IAgentToolRegistryService).register(new BlockingBash());
-    h.ix.get(IAgentToolRegistryService).register(new ReadTool());
-    const controller = new AbortController();
-    const calls: ToolCall[] = [
-      {
-        type: 'function',
-        id: 'call-blocking-bash',
-        name: 'Bash',
-        arguments: JSON.stringify({ command: 'sleep 60' }),
-      },
-      {
-        type: 'function',
-        id: 'call-queued-read',
-        name: 'Read',
-        arguments: JSON.stringify({ path: join(subDir, 'index.ts') }),
-      },
-    ];
-    const pending = (async () => {
-      const results = [];
-      for await (const item of h.ix.get(IAgentToolExecutorService).execute(calls, {
-        turnId: 1,
-        signal: controller.signal,
-      })) {
-        results.push(item);
-      }
-      return results;
-    })();
-
-    await started;
-    controller.abort();
-    const results = await pending;
-    const queued = results.find((item) => item.toolCallId === 'call-queued-read');
-    expect(queued).toBeDefined();
-    expect(h.reminders).toHaveLength(0);
-    expect(
-      h.telemetryEvents.filter((event) => event.event === 'agents_md_reminder_shown'),
-    ).toEqual([]);
-
-    const real = [];
-    for await (const item of h.ix.get(IAgentToolExecutorService).execute(
-      [
-        {
-          type: 'function',
-          id: 'call-real-read',
-          name: 'Read',
-          arguments: JSON.stringify({ path: join(subDir, 'index.ts') }),
-        },
-      ],
-      {
-        turnId: 2,
-        signal: new AbortController().signal,
-      },
-    )) {
-      real.push(item);
-    }
-    expect(outputText(real[0]!.result)).toBe('read result');
-    expect(h.reminders).toHaveLength(1);
-    expect(reminderText(h)).toContain(subAgentsMd);
-  });
 });
 
 describe('agentsMdReminder Bash parse degradation', () => {

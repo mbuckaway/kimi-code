@@ -15,7 +15,6 @@ import { unwrapErrorCause } from '#/_base/errors/errors';
 import { RuntimeWorkspaceView } from '#/runtime/runtimeWorkspaceView';
 import { ISessionSkillCatalog } from '#/features/skill/session/skillCatalog';
 import { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import {
   ToolAccesses,
   type ExecutableToolResult,
@@ -64,7 +63,6 @@ export class GlobTool implements IGlobTool {
   constructor(
     @IAgentRuntimeService private readonly runtime: IAgentRuntimeService,
     @ISessionWorkspaceContext private readonly workspaceCtx: ISessionWorkspaceContext,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @ISessionSkillCatalog private readonly skillCatalog?: ISessionSkillCatalog,
   ) {}
 
@@ -176,17 +174,12 @@ export class GlobTool implements IGlobTool {
       });
       rgPath = resolution.path;
       if (resolution.source !== 'system-path') {
-        this.telemetry.track2('glob_tool_rg_fallback', {
-          source: resolution.source,
-          outcome: 'resolved',
-        });
-      }
+              }
     } catch (error) {
       if (signal.aborted) {
         return { isError: true, output: 'Glob aborted' };
       }
-      this.telemetry.track2('glob_tool_rg_fallback', { outcome: 'failed' });
-      return { isError: true, output: rgUnavailableMessage(error) };
+            return { isError: true, output: rgUnavailableMessage(error) };
     }
 
     let run;

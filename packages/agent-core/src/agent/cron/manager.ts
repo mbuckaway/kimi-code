@@ -3,7 +3,7 @@
  *
  * This layer sits between the raw `CronScheduler` (which knows nothing
  * about agents) and the rest of the agent runtime (Agent / turn /
- * telemetry / tool surface). Its job is small but important:
+ * tool surface). Its job is small but important:
  *
  *   - own the `SessionCronStore` for this session;
  *   - hand `() => store.list()` to the scheduler so add / delete are
@@ -11,7 +11,7 @@
  *   - gate fires on `agent.turn.hasActiveTurn` rather than maintaining a
  *     duplicate idle flag — the turn machinery already knows;
  *   - translate a fired `CronTask` into a `steer(...)` call carrying a
- *     `CronJobOrigin`, plus the `cron_fired` telemetry event;
+ *     `CronJobOrigin`;
  *   - mirror every store mutation to `<sessionDir>/cron/<id>.json`
  *     (via {@link addTask} / {@link removeTasks}) so that a resumed
  *     session can call {@link loadFromDisk} to rehydrate
@@ -53,12 +53,6 @@ import {
   createCronScheduler,
   type CronScheduler,
 } from '../../tools/cron/scheduler';
-import {
-  CRON_DELETED,
-  CRON_FIRED,
-  CRON_MISSED,
-  CRON_SCHEDULED,
-} from '../../tools/cron/telemetry-events';
 import type { CronTask } from '../../tools/cron/types';
 import type { PerIdJsonStore } from '../../utils/per-id-json-store';
 
@@ -226,7 +220,7 @@ export class CronManager {
    * subset of ids that were actually present, matching
    * `SessionCronStore.remove`'s contract — callers (CronDelete /
    * scheduler one-shot cleanup / stale auto-expire) read this to
-   * decide whether to emit telemetry.
+   * decide whether anything was actually removed.
    *
    * Persistence failures are logged and swallowed; cross-resume the
    * worst case is a ghost entry that gets dropped on the next
@@ -415,13 +409,10 @@ export class CronManager {
   }
 
   /**
-   * Translate a scheduler fire into a steer + telemetry event.
+   * Translate a scheduler fire into a steer.
    *
    * `agent.turn.steer` returns the new turnId, or `null` when the input
    * was buffered because a turn is in flight (see turn/index.ts:84).
-   * We propagate that as `buffered` on the telemetry props so dashboards
-   * can distinguish "fired into a fresh turn" from "fired into a steer
-   * buffer that may not run until the user's turn ends".
    *
    * Honours the documented 7-day auto-expire contract for recurring
    * tasks: a stale recurring task gets exactly one final delivery
@@ -455,23 +446,15 @@ export class CronManager {
       origin,
       prompt: task.prompt,
     });
-    const turnId = this.agent.turn.steer(content, origin);
-    this.agent.telemetry.track(CRON_FIRED, {
-      recurring: task.recurring !== false,
-      coalesced_count: ctx.coalescedCount,
-      stale,
-      buffered: turnId === null,
-    });
+    this.agent.turn.steer(content, origin);
 
     // 7-day auto-expire — the recurring branch of CronCreate's tool
     // description promises this contract to the model. Without the
     // removal a long-lived session keeps re-injecting a multi-day-old
     // cron prompt forever; with it, the task fires one last time
-    // (above) and is then dropped. Emit `cron_deleted` symmetrically
-    // with manual deletion so dashboards see the lifecycle close.
+    // (above) and is then dropped.
     if (stale && task.recurring !== false) {
       this.removeTasks([task.id]);
-      this.emitDeleted(task.id);
     }
   }
 
@@ -507,30 +490,6 @@ export class CronManager {
       count: tasks.length,
     };
     this.agent.turn.steer(content, origin);
-    this.agent.telemetry.track(CRON_MISSED, { count: tasks.length });
-  }
-
-  /**
-   * Emit `cron_scheduled` for a freshly-added task. Called by
-   * `CronCreate` after a successful `store.add(...)`. Kept as an
-   * explicit method so the tool layer never reaches into
-   * `manager.agent.telemetry` — preserves the "tools see the manager,
-   * the manager sees the agent" layering and matches the symmetric
-   * `emitDeleted` used by `CronDelete` (P1.6).
-   */
-  emitScheduled(task: CronTask): void {
-    this.agent.telemetry.track(CRON_SCHEDULED, {
-      recurring: task.recurring !== false,
-    });
-  }
-
-  /**
-   * Emit `cron_deleted` for a removed task. Wired up here so P1.6 can
-   * land without touching this file again. `task_id` matches the field
-   * naming used elsewhere in the telemetry surface (snake_case).
-   */
-  emitDeleted(taskId: string): void {
-    this.agent.telemetry.track(CRON_DELETED, { task_id: taskId });
   }
 
   /**
@@ -559,7 +518,7 @@ export class CronManager {
    *
    * The handler swallows any throw from `tick()` because a signal-driven
    * bench tool must never crash the host process; the tick failure mode
-   * is already surfaced via telemetry / logs inside the scheduler.
+   * is already surfaced via logs inside the scheduler.
    * Set `KIMI_CRON_DEBUG=1` to surface the swallowed error to stderr —
    * mirrors `scheduler.ts`'s debugLog pattern so bench debugging can
    * see a bad tick.

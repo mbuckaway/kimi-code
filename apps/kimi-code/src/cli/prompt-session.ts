@@ -28,7 +28,6 @@ import type {
   ResumeSessionInput,
   SessionStatus,
   SessionSummary,
-  TelemetryProperties,
   Unsubscribe,
 } from '@moonshot-ai/kimi-code-sdk';
 
@@ -36,10 +35,8 @@ export interface PromptHarness {
   readonly homeDir: string;
   readonly auth: KimiAuthFacade;
 
-  track(event: string, properties?: TelemetryProperties): void;
-
   ensureConfigFile(): Promise<void>;
-  getConfig(): Promise<Pick<KimiConfig, 'defaultModel' | 'telemetry'>>;
+  getConfig(): Promise<Pick<KimiConfig, 'defaultModel'>>;
   getConfigDiagnostics(): Promise<ConfigDiagnostics>;
   listSessions(options: ListSessionsOptions): Promise<readonly SessionSummary[]>;
   createSession(options: CreateSessionOptions): Promise<PromptSession>;

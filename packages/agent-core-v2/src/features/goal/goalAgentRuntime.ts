@@ -38,8 +38,6 @@ import { type UsageRecordedContext } from '#/agent/usage/usage';
 import { IConfigService } from '#/app/config/config';
 import { IEventBus } from '#/app/event/eventBus';
 import { IFlagService } from '#/app/flag/flag';
-import type { GoalBudgetProperties } from '#/app/telemetry/events';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import {
   ErrorCodes,
   Error2,
@@ -341,8 +339,7 @@ async function createGoal(context: GoalOperationContext, input: CreateGoalInput,
   const state = requireState(context);
   refreshWallClockDeadline(context, state);
   emitGoalUpdated(context, toSnapshot(context, state));
-  context.runtime.get(ITelemetryService).track2('goal_created', { actor, replace: input.replace === true });
-  return toSnapshot(context, state);
+    return toSnapshot(context, state);
 }
 
 function validateObjective(context: GoalOperationContext, value: string): string {
@@ -427,7 +424,7 @@ async function resumeGoal(context: GoalOperationContext, input: ResumeGoalInput 
 
 async function setBudgetLimits(context: GoalOperationContext,
   input: { readonly budgetLimits: GoalBudgetLimits; },
-  actor: GoalActor = 'user',
+  _actor: GoalActor = 'user',
 ): Promise<GoalSnapshot> {
   assertSupportedAgent(context);
   const state = requireState(context);
@@ -435,10 +432,6 @@ async function setBudgetLimits(context: GoalOperationContext,
   void context.runtime.dispatch(new GoalUpdate({ agentId: context.runtime.agent.agentId, budgetLimits }));
   const next = requireState(context);
   emitGoalUpdated(context, toSnapshot(context, next));
-  context.runtime.get(ITelemetryService).track2('goal_budget_set', {
-    actor,
-    ...budgetTelemetryProperties(input.budgetLimits),
-  });
   const blocked = blockIfBudgetReached(context, next);
   if (blocked !== null) return blocked;
   refreshWallClockDeadline(context, next);
@@ -485,7 +478,6 @@ async function markComplete(context: GoalOperationContext,
   const completed = requireState(context);
   const snapshot = toSnapshot(context, completed);
   emitCompletion(context, completed, snapshot, input.reason, actor);
-  trackStatusChanged(context, completed, actor);
   clearInternal(context, actor, { preserveLiveContinuation: true });
   return snapshot;
 }
@@ -543,8 +535,7 @@ function incrementGoalTurn(context: GoalOperationContext, goalId?: string): Goal
   void context.runtime.dispatch(new GoalUpdate({ agentId: context.runtime.agent.agentId, turnsUsed }));
   const next = requireState(context);
   emitGoalUpdated(context, toSnapshot(context, next));
-  context.runtime.get(ITelemetryService).track2('goal_continued', { turns_used: next.turnsUsed });
-  return toSnapshot(context, next);
+    return toSnapshot(context, next);
 }
 
 function handleTurnLaunched(context: GoalOperationContext, turnId: number, origin: TurnStarted['origin']): void {
@@ -841,7 +832,7 @@ function normalizeAfterReplay(context: GoalOperationContext): void {
   const state = context.runtime.getState().goal;
   if (state === null) return;
   if (state.status === 'complete') {
-    clearInternal(context, 'runtime', { emit: false, track: false });
+    clearInternal(context, 'runtime', { emit: false });
     return;
   }
   if (state.status !== 'active') return;
@@ -856,7 +847,6 @@ function normalizeAfterReplay(context: GoalOperationContext): void {
       actor: 'runtime',
     }),
   );
-  trackStatusChanged(context, requireState(context), 'runtime');
 }
 
 function appendForkClearedReminder(context: GoalOperationContext): void {
@@ -868,7 +858,7 @@ function appendForkClearedReminder(context: GoalOperationContext): void {
 
 function clearInternal(context: GoalOperationContext,
   actor: GoalActor,
-  opts: { readonly emit?: boolean; readonly track?: boolean; readonly preserveLiveContinuation?: boolean; } = {},
+  opts: { readonly emit?: boolean; readonly preserveLiveContinuation?: boolean; } = {},
 ): void {
   if (context.runtime.getState().goal === null) return;
   context.effects.resumeContinuation = undefined;
@@ -877,7 +867,6 @@ function clearInternal(context: GoalOperationContext,
   context.effects.liveWallClockStartedAt = undefined;
   void context.runtime.dispatch(new GoalClear({ agentId: context.runtime.agent.agentId }));
   if (opts.emit !== false) emitGoalUpdated(context, null);
-  if (opts.track !== false) context.runtime.get(ITelemetryService).track2('goal_cleared', { actor });
 }
 
 function applyLifecycle(context: GoalOperationContext,
@@ -910,19 +899,7 @@ function applyLifecycle(context: GoalOperationContext,
   if (status === 'active') adoptStarterTurn(context, actor);
   if (status === 'active') refreshWallClockDeadline(context, next);
   emitGoalUpdated(context, toSnapshot(context, next), { kind: 'lifecycle', status, reason, actor });
-  trackStatusChanged(context, next, actor);
   return toSnapshot(context, next);
-}
-
-function trackStatusChanged(context: GoalOperationContext, state: GoalState, actor: GoalActor): void {
-  context.runtime.get(ITelemetryService).track2('goal_status_changed', {
-    actor,
-    status: state.status,
-    turns_used: state.turnsUsed,
-    tokens_used: state.tokensUsed,
-    wall_clock_ms: liveWallClockMs(context, state),
-    ...budgetTelemetryProperties(state.budgetLimits),
-  });
 }
 
 function requireState(context: GoalOperationContext): GoalState {
@@ -1085,14 +1062,6 @@ function goalBudgetBlockReason(budget: GoalBudgetReport): string | undefined {
     reached.push(`wall-clock budget ${budget.wallClockBudgetMs ?? ''}ms`.trim());
   }
   return reached.length === 0 ? undefined : `${GOAL_BUDGET_BLOCK_PREFIX}: ${reached.join(', ')}`;
-}
-
-function budgetTelemetryProperties(limits: GoalBudgetLimits): GoalBudgetProperties {
-  return {
-    has_token_budget: limits.tokenBudget !== undefined,
-    has_turn_budget: limits.turnBudget !== undefined,
-    has_wall_clock_budget: limits.wallClockBudgetMs !== undefined,
-  };
 }
 
 function normalizeCompletionCriterion(value: string | undefined): string | undefined {

@@ -17,7 +17,6 @@ import { supermoonKey } from '#/agent/supermoon/supermoonOps';
 import { type Event2 } from '#/app/event/event2';
 import { IEventBus, type ISessionEventBus } from '#/app/event/eventBus';
 import { EventBusService } from '#/app/event/eventBusService';
-import { noopTelemetryService } from '#/app/telemetry/telemetry';
 import { ReminderRuntime } from '#/features/reminder/reminderAgentRuntime';
 import { lifecycleWithReminder } from '../../features/reminder/stubs';
 import { AppendLogStore } from '#/persistence/backends/node-fs/appendLogStore';
@@ -74,7 +73,6 @@ describe('AgentSupermoonService', () => {
       log: ix.get(IAppendLogStore),
       eventBus: ix.get(IEventBus),
       logger: noopLogger,
-      telemetry: noopTelemetryService,
     });
     registerTestEventDispatcher(ix);
     ix.stub(IAgentLifecycleService, lifecycleWithReminder(reminderRuntime(ix)));
@@ -172,7 +170,6 @@ describe('AgentSupermoonService', () => {
     registerTestAgentWire(ix2, testWireScope('wire', 'supermoon-replay'), {
       log: ix2.get(IAppendLogStore),
       logger: noopLogger,
-      telemetry: noopTelemetryService,
     });
     const fresh = registerTestEventDispatcher(ix2);
     const freshState = ix2.get(IAgentStateService);

@@ -133,7 +133,6 @@ export interface SlashCommandHost {
   showStatus(msg: string, color?: ColorToken): void;
   showNotice(title: string, detail?: string): void;
   appendTranscriptEntry(entry: TranscriptEntry): void;
-  track(event: string, props?: Record<string, unknown>): void;
   mountEditorReplacement(panel: Component & Focusable): void;
   restoreEditor(): void;
   restoreInputText(text: string): void;
@@ -318,17 +317,12 @@ async function executeSlashCommand(host: SlashCommandHost, input: string): Promi
     case 'not-command':
       return;
     case 'blocked':
-      host.track('input_command_invalid', { reason: 'blocked', command: intent.commandName });
       host.showError(slashBusyMessage(intent.commandName, intent.reason));
       // The editor buffer was already cleared on submit; give the rejected
       // command line back so hand-typed input is not lost.
       host.restoreInputText(input);
       return;
     case 'invalid':
-      host.track('input_command_invalid', {
-        reason: intent.reason,
-        command: intent.commandName,
-      });
       host.showError(`Invalid slash command: /${intent.commandName}`);
       return;
     case 'skill': {
@@ -352,10 +346,6 @@ async function executeSlashCommand(host: SlashCommandHost, input: string): Promi
           return;
         }
       }
-      host.track('input_command', {
-        command: intent.commandName,
-        skill_name: intent.skillName,
-      });
       host.sendSkillActivation(session, intent.skillName, intent.args);
       return;
     }
@@ -379,7 +369,6 @@ async function executeSlashCommand(host: SlashCommandHost, input: string): Promi
           return;
         }
       }
-      host.track('input_command', { command: `${intent.pluginId}:${intent.commandName}` });
       host.activatePluginCommand(session, intent.pluginId, intent.commandName, intent.args);
       return;
     }
@@ -393,10 +382,6 @@ async function executeSlashCommand(host: SlashCommandHost, input: string): Promi
       host.sendNormalUserInput(intent.input);
       return;
     case 'builtin':
-      host.track('input_command', { command: intent.name });
-      if (intent.name === 'new' && parsedCommand?.name === 'clear') {
-        host.track('clear');
-      }
       try {
         await handleBuiltInSlashCommand(host, intent.name, intent.args, input);
       } catch (error) {

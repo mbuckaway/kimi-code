@@ -12,7 +12,6 @@ import type {
   BeforeToolExecuteEvent,
   ResolvedToolExecutionHookContext,
 } from '#/agent/toolExecutor/toolHooks';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 
 import { IAgentPermissionGate } from './permissionGate';
 
@@ -23,7 +22,6 @@ export class AgentPermissionGate extends Service implements IAgentPermissionGate
     @IAgentPermissionRulesService private readonly rulesService: IAgentPermissionRulesService,
     @IAgentPermissionPolicyService private readonly policyService: IAgentPermissionPolicyService,
     @IAgentToolApprovalService private readonly toolApproval: IAgentToolApprovalService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentToolExecutorService toolExecutor: IAgentToolExecutorService,
   ) {
     super();
@@ -40,16 +38,7 @@ export class AgentPermissionGate extends Service implements IAgentPermissionGate
   private async adjudicate(event: BeforeToolExecuteEvent): Promise<void> {
     const evaluation = await this.policyService.evaluate(event);
     if (evaluation === undefined) return;
-    this.telemetry.track2('permission_policy_decision', {
-      turn_id: event.turnId,
-      tool_call_id: event.toolCall.id,
-      policy_name: evaluation.policyName,
-      tool_name: event.toolCall.name,
-      permission_mode: this.modeService.mode,
-      decision: evaluation.result.kind,
-      ...evaluation.result.reason,
-    });
-    const { result, policyName } = evaluation;
+        const { result, policyName } = evaluation;
     if (result.kind === 'ask') {
       event.waitUntil(() => this.toolApproval.requestToolApproval(event, result, policyName));
       return;
@@ -69,16 +58,7 @@ export class AgentPermissionGate extends Service implements IAgentPermissionGate
   ): Promise<BeforeExecuteDecision | undefined> {
     const evaluation = await this.policyService.evaluate(context);
     if (evaluation === undefined) return undefined;
-    this.telemetry.track2('permission_policy_decision', {
-      turn_id: context.turnId,
-      tool_call_id: context.toolCall.id,
-      policy_name: evaluation.policyName,
-      tool_name: context.toolCall.name,
-      permission_mode: this.modeService.mode,
-      decision: evaluation.result.kind,
-      ...evaluation.result.reason,
-    });
-    return this.toolApproval.resolvePermissionResolution(
+        return this.toolApproval.resolvePermissionResolution(
       evaluation.result,
       context,
       evaluation.policyName,

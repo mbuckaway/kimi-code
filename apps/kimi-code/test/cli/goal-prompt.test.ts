@@ -123,26 +123,16 @@ vi.mock('@moonshot-ai/kimi-code-sdk', async (importOriginal) => {
       homeDir: '/tmp/kimi-goal-home',
       auth: { getCachedAccessToken: vi.fn() },
       ensureConfigFile: vi.fn(),
-      getConfig: vi.fn(async () => ({ providers: {}, defaultModel: 'k2', telemetry: true })),
+      getConfig: vi.fn(async () => ({ providers: {}, defaultModel: 'k2' })),
       getConfigDiagnostics: vi.fn(async () => ({ warnings: [] as readonly string[] })),
       getExperimentalFeatures: vi.fn(async () => mocks.experimentalFeatures),
       createSession: vi.fn(async () => mocks.session),
       resumeSession: vi.fn(async () => mocks.session),
       listSessions: vi.fn(async () => mocks.sessions),
       close: vi.fn(),
-      track: vi.fn(),
     }),
   };
 });
-
-vi.mock('@moonshot-ai/kimi-telemetry', () => ({
-  initializeTelemetry: vi.fn(),
-  setCrashPhase: vi.fn(),
-  shutdownTelemetry: vi.fn(),
-  track: vi.fn(),
-  setTelemetryContext: vi.fn(),
-  withTelemetryContext: vi.fn(() => ({ track: vi.fn() })),
-}));
 
 function opts(overrides: Partial<Parameters<typeof runPrompt>[0]> = {}) {
   return {

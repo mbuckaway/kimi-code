@@ -90,8 +90,8 @@ async function handleProviderDelete(host: SlashCommandHost, providerId: string):
   if (providerId === DEFAULT_OAUTH_PROVIDER_NAME) {
     await host.harness.auth.logout(DEFAULT_OAUTH_PROVIDER_NAME);
     // Drop the process-wide region cache with the credential: derived
-    // endpoints (updates, marketplace, site links, telemetry) must fall back
-    // to the marker/default profile, not the logged-out region.
+    // endpoints (updates, marketplace, site links) must fall back to the
+    // marker/default profile, not the logged-out region.
     refreshKimiRegion();
     await host.authFlow.refreshConfigAfterLogout();
     return;
@@ -256,7 +256,6 @@ async function handleCatalogProviderAdd(host: SlashCommandHost): Promise<void> {
   });
 
   await host.authFlow.refreshConfigAfterLogin();
-  host.track('connect', { provider: providerId, method: 'catalog' });
   host.showStatus(`Provider added: ${entry.name ?? providerId}`);
   if (resolution.guessed) {
     host.showStatus(
@@ -317,7 +316,6 @@ export async function setDefaultModel(
   if (thinking.effort === undefined && effort !== 'off' && effort !== 'on') {
     await host.authFlow.activateModelAfterLogin(alias, effort);
   }
-  host.track('model_switch', { model: alias });
   host.showStatus(`Default model set to ${alias} with thinking ${effort}.`);
 }
 

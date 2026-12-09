@@ -5,8 +5,6 @@ import { isAbortError } from '#/_base/utils/abort';
 import { IAgentTaskService } from '#/agent/task/task';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentToolPolicyService } from '#/agent/toolPolicy/toolPolicy';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
-import type { QuestionAnsweredEvent, QuestionDismissedEvent } from '#/app/telemetry/events';
 import type {
   ExecutableToolContext,
   ExecutableToolResult,
@@ -51,7 +49,6 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
 
   constructor(
     @ISessionQuestionService private readonly question: ISessionQuestionService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentTaskService private readonly tasks: IAgentTaskService,
     @IAgentScopeContext private readonly scopeContext: IAgentScopeContext,
     @IAgentToolPolicyService private readonly toolPolicy: IAgentToolPolicyService,
@@ -78,7 +75,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
 
   private async execution(
     args: AskUserQuestionInput,
-    { toolCallId, signal, turnId, trace }: ExecutableToolContext,
+    { toolCallId, signal, turnId }: ExecutableToolContext,
   ): Promise<ExecutableToolResult> {
     if (args.background === true && !this.allowBackground()) {
       return { isError: true, output: BACKGROUND_UNAVAILABLE_MESSAGE };
@@ -90,10 +87,10 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
     }
 
     if (args.background === true) {
-      return this.executeInBackground(args, { toolCallId, turnId, signal, trace });
+      return this.executeInBackground(args, { toolCallId, turnId, signal });
     }
 
-    return this.executeQuestion(args, { toolCallId, turnId, signal, trace });
+    return this.executeQuestion(args, { toolCallId, turnId, signal });
   }
 
   private allowBackground(): boolean {
@@ -110,8 +107,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
       toolCallId,
       signal,
       turnId,
-      trace,
-    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId' | 'trace'>,
+    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId'>,
   ): ExecutableToolResult {
     if (signal.aborted) {
       signal.throwIfAborted();
@@ -122,7 +118,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
     try {
       taskId = this.tasks.registerTask(
         new QuestionBackgroundTask(
-          (taskSignal) => this.executeQuestion(args, { toolCallId, turnId, signal: taskSignal, trace }),
+          (taskSignal) => this.executeQuestion(args, { toolCallId, turnId, signal: taskSignal }),
           description,
           { questionCount: args.questions.length, toolCallId },
         ),
@@ -156,8 +152,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
       toolCallId,
       signal,
       turnId,
-      trace,
-    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId' | 'trace'>,
+    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId'>,
   ): Promise<ExecutableToolResult> {
     try {
       const result = await this.question.request(
@@ -179,19 +174,9 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
 
       const normalized = normalizeQuestionResult(result);
       if (normalized === null || Object.keys(normalized.answers).length === 0) {
-        const properties: QuestionDismissedEvent = {
-          trace_id: trace?.traceId,
-        };
-        this.telemetry.track2('question_dismissed', properties);
         return dismissedQuestionResult();
       }
 
-      const properties: QuestionAnsweredEvent = {
-        answered: Object.keys(normalized.answers).length,
-        trace_id: trace?.traceId,
-      };
-      if (normalized.method !== undefined) properties.method = normalized.method;
-      this.telemetry.track2('question_answered', properties);
       return {
         isError: false,
         output: JSON.stringify({ answers: normalized.answers }),

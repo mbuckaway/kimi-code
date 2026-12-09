@@ -45,7 +45,6 @@ function makeTool(
 ): {
   readonly tool: AskUserQuestionTool;
   readonly requestQuestion: ReturnType<typeof vi.fn>;
-  readonly telemetryTrack: ReturnType<typeof vi.fn>;
 } {
   const requestQuestion = vi.fn(
     options.requestQuestion ??
@@ -53,16 +52,13 @@ function makeTool(
         Postgres: true,
       })),
   );
-  const telemetryTrack = vi.fn();
   const agent = {
     permission: { mode: options.mode ?? 'manual' },
     rpc: { requestQuestion },
-    telemetry: { track: telemetryTrack },
   } as unknown as Agent;
   return {
     tool: new AskUserQuestionTool(agent, { allowBackground: options.allowBackground }),
     requestQuestion,
-    telemetryTrack,
   };
 }
 
@@ -170,7 +166,6 @@ describe('AskUserQuestionTool', () => {
     const requestQuestion = vi.fn();
     const agent = {
       rpc: { requestQuestion },
-      telemetry: { track: vi.fn() },
       background: manager,
     } as unknown as Agent;
     const tool = new AskUserQuestionTool(agent);
@@ -193,7 +188,6 @@ describe('AskUserQuestionTool', () => {
   it('keeps the background schema and description when background questions are allowed', () => {
     const agent = {
       rpc: { requestQuestion: vi.fn() },
-      telemetry: { track: vi.fn() },
       background: createBackgroundManager().manager,
     } as unknown as Agent;
 
@@ -210,7 +204,6 @@ describe('AskUserQuestionTool', () => {
     const requestQuestion = vi.fn();
     const agent = {
       rpc: { requestQuestion },
-      telemetry: { track: vi.fn() },
       background: manager,
     } as unknown as Agent;
     const tool = new AskUserQuestionTool(agent, { allowBackground: false });
@@ -300,7 +293,7 @@ describe('AskUserQuestionTool', () => {
   it.each(['manual', 'yolo'] as const)(
     'dispatches questions through the agent rpc in %s mode',
     async (mode) => {
-      const { tool, requestQuestion, telemetryTrack } = makeTool({ mode });
+      const { tool, requestQuestion } = makeTool({ mode });
 
       const result = await executeTool(tool, {
         turnId: '0',
@@ -329,14 +322,11 @@ describe('AskUserQuestionTool', () => {
         },
         { signal },
       );
-      expect(telemetryTrack).toHaveBeenCalledWith('question_answered', {
-        answered: 1,
-      });
     },
   );
 
-  it('tracks the structured question answer method without leaking it into output', async () => {
-    const { tool, telemetryTrack } = makeTool({
+  it('does not leak the structured question answer method into output', async () => {
+    const { tool } = makeTool({
       requestQuestion: async () => ({
         answers: { 'Which database?': 'SQLite' },
         method: 'number_key',
@@ -352,10 +342,6 @@ describe('AskUserQuestionTool', () => {
 
     expect(result).toMatchObject({ isError: false });
     expect(result.output).toBe(JSON.stringify({ answers: { 'Which database?': 'SQLite' } }));
-    expect(telemetryTrack).toHaveBeenCalledWith('question_answered', {
-      answered: 1,
-      method: 'number_key',
-    });
   });
 
   it('starts a background question task and stores the eventual answer in task output', async () => {
@@ -367,10 +353,8 @@ describe('AskUserQuestionTool', () => {
     });
     const { manager } = createBackgroundManager();
     const requestQuestion = vi.fn(async () => questionResult);
-    const telemetryTrack = vi.fn();
-    const agent = {
+      const agent = {
       rpc: { requestQuestion },
-      telemetry: { track: telemetryTrack },
       turn: { traceIdForTurn: () => undefined },
       background: manager,
     } as unknown as Agent;
@@ -401,10 +385,6 @@ describe('AskUserQuestionTool', () => {
     expect(await manager.readOutput(taskId!)).toBe(
       JSON.stringify({ answers: { 'Which database?': 'SQLite' } }),
     );
-    expect(telemetryTrack).toHaveBeenCalledWith('question_answered', {
-      answered: 1,
-      method: 'enter',
-    });
   });
 
   it('starts background questions without an experimental flag', async () => {
@@ -416,7 +396,6 @@ describe('AskUserQuestionTool', () => {
     const requestQuestion = vi.fn(async () => questionResult);
     const agent = {
       rpc: { requestQuestion },
-      telemetry: { track: vi.fn() },
       turn: { traceIdForTurn: () => undefined },
       background: manager,
     } as unknown as Agent;
@@ -440,7 +419,7 @@ describe('AskUserQuestionTool', () => {
   });
 
   it('returns a dismissed message when every question is dismissed', async () => {
-    const { tool, telemetryTrack } = makeTool({ requestQuestion: async () => null });
+    const { tool } = makeTool({ requestQuestion: async () => null });
 
     const result = await executeTool(tool, {
       turnId: '0',
@@ -454,24 +433,6 @@ describe('AskUserQuestionTool', () => {
     expect(result).toMatchObject({ isError: false });
     expect(result.output).toContain('dismissed');
     expect(result.output).toContain('answers');
-    expect(telemetryTrack).toHaveBeenCalledWith('question_dismissed', { trace_id: undefined });
-  });
-
-  it('attaches the request trace id to question telemetry', async () => {
-    const { tool, telemetryTrack } = makeTool();
-
-    await executeTool(tool, {
-      turnId: '0',
-      toolCallId: 'call_question',
-      traceId: 'trace-question-1',
-      args: input(),
-      signal,
-    });
-
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'question_answered',
-      expect.objectContaining({ answered: 1, trace_id: 'trace-question-1' }),
-    );
   });
 
   it('resolves question rpc error responses as dismissed answers', async () => {

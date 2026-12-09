@@ -21,7 +21,6 @@ merge_all_available_skills = true
 theme = "dark"
 default_editor = "code --wait"
 default_yolo = false
-telemetry = true
 
 [models."internal-vibe"]
 provider = "vllm"
@@ -77,7 +76,7 @@ describe('migrateConfigStep', () => {
     expect(r.configConflicts).toContain('merge_all_available_skills');
     const cfg = await readFile(join(tgt, 'config.toml'), 'utf-8');
     expect(cfg).toContain('merge_all_available_skills = false'); // target value kept
-    expect(cfg).toContain('telemetry = true'); // additively brought over
+    expect(cfg).toContain('[providers."managed:kimi-code"]'); // migrated provider added
     expect(cfg).toContain('kimi-code/kimi-for-coding'); // migrated model added
   });
 
@@ -233,15 +232,15 @@ max_context_size = 1000
   });
 
   it('drops a supported top-level key whose value the schema rejects', async () => {
-    await writeFile(join(src, 'config.toml'), 'telemetry = "false"\nmerge_all_available_skills = true\n');
+    await writeFile(join(src, 'config.toml'), 'extra_skill_dirs = "/tmp"\nmerge_all_available_skills = true\n');
     await writeFile(join(tgt, 'config.toml'), DEFAULT_CONFIG_FILE_TEXT);
     const r = await migrateConfigStep({ sourceHome: src, targetHome: tgt });
     expect(r.migrated).toBe(true);
-    // `telemetry` is a supported key, but the string "false" is not a boolean
-    // — writing it verbatim would make the next getConfig() reject the file.
-    expect(r.droppedKeys).toContain('telemetry');
+    // `extra_skill_dirs` is a supported key, but a bare string is not a string
+    // array — writing it verbatim would make the next getConfig() reject the file.
+    expect(r.droppedKeys).toContain('extra_skill_dirs');
     const cfg = await readFile(join(tgt, 'config.toml'), 'utf-8');
-    expect(cfg).not.toContain('telemetry');
+    expect(cfg).not.toContain('extra_skill_dirs');
     expect(cfg).toContain('merge_all_available_skills');
   });
 

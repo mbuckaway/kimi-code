@@ -4,7 +4,7 @@ import type { MCPToolDefinition, MCPToolResult } from './types';
 
 export const KIMI_MCP_CLIENT_NAME = 'kimi-code';
 // Resolved from agent-core's package.json so MCP servers see the real version
-// in `initialize` (used for compatibility checks, telemetry, debugging).
+// in `initialize` (used for compatibility checks and debugging).
 // `getCoreVersion()` falls back to '0.0.0' if the package.json read fails.
 export const KIMI_MCP_CLIENT_VERSION = getCoreVersion();
 

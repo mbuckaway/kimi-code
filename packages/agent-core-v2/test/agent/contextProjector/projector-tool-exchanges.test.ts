@@ -12,8 +12,6 @@ import { IAgentScopeContext, makeAgentScopeContext } from '#/agent/scopeContext/
 import { IAgentStateService } from '#/agent/state/agentState';
 import { AgentStateService } from '#/agent/state/agentStateService';
 import type { Message } from '#/kosong/contract/message';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 
 const REPAIR_WARNING = 'repaired the request to keep it wire-valid';
 
@@ -97,15 +95,12 @@ describe('projector tool-exchange normalization', () => {
   let disposables: DisposableStore;
   let projector: IAgentContextProjectorService;
   let warnings: WarningCall[];
-  let telemetryRecords: TelemetryRecord[];
 
   beforeEach(() => {
     disposables = new DisposableStore();
     warnings = [];
-    telemetryRecords = [];
     const ix = disposables.add(new TestInstantiationService());
     ix.set(ILogService, createCapturingLog(warnings));
-    ix.set(ITelemetryService, recordingTelemetry(telemetryRecords));
     ix.set(IAgentStateService, new AgentStateService());
     ix.set(
       IAgentScopeContext,
@@ -529,36 +524,7 @@ describe('projector tool-exchange normalization', () => {
       );
     });
 
-    it('emits context_projection_repaired telemetry with the v1 wire keys when a repair occurs', () => {
-      project([
-        assistant('', ['c1', 'c2']),
-        reminder('host note'),
-        toolResult('c1', 'one'),
-        toolResult('c2', 'two'),
-      ]);
-      expect(telemetryRecords).toEqual([
-        {
-          event: 'context_projection_repaired',
-          properties: {
-            reordered: 2,
-            synthesized: 0,
-            dropped_orphan: 0,
-            duplicate_calls_dropped: 0,
-            duplicate_results_dropped: 0,
-            leading_dropped: 0,
-            assistants_merged: 0,
-            whitespace_dropped: 0,
-            vacuous_dropped: 0,
-          },
-        },
-      ]);
-    });
 
-    it('does not emit context_projection_repaired on a clean projection or a trailing in-flight close', () => {
-      project([user('go'), assistant('', ['c1']), toolResult('c1', 'one'), user('next')]);
-      project([user('go'), assistant('', ['c1'])]);
-      expect(telemetryRecords).toEqual([]);
-    });
   });
 
   describe('vacuous (thinking-only) messages', () => {
@@ -573,14 +539,7 @@ describe('projector tool-exchange normalization', () => {
         reminder('ping'),
       ];
       expect(shape(history)).toEqual(['user', 'user']);
-      expect(repairPayloads(warnings)).toEqual([expect.objectContaining({ vacuousDropped: 1 })]);
-      expect(telemetryRecords).toEqual([
-        {
-          event: 'context_projection_repaired',
-          properties: expect.objectContaining({ vacuous_dropped: 1 }),
-        },
-      ]);
-    });
+      expect(repairPayloads(warnings)).toEqual([expect.objectContaining({ vacuousDropped: 1 })]);    });
 
     it('un-wedges a history poisoned by a filtered step (session regression)', () => {
       const history = [
@@ -846,9 +805,7 @@ describe('projector tool-exchange normalization', () => {
 
       projectStripped(history);
 
-      expect(repairPayloads(warnings)).toEqual([]);
-      expect(telemetryRecords).toEqual([]);
-    });
+      expect(repairPayloads(warnings)).toEqual([]);    });
 
     it('strips after structure: strict has merged consecutive assistants', () => {
       const history = [

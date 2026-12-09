@@ -99,13 +99,6 @@ export class PermissionManager {
     const evaluation = await this.evaluatePolicies(context);
     if (evaluation === undefined) return undefined;
 
-    this.agent.telemetry.track('permission_policy_decision', {
-      policy_name: evaluation.policyName,
-      tool_name: context.toolCall.name,
-      permission_mode: this.mode,
-      decision: evaluation.result.kind,
-      ...evaluation.result.reason,
-    });
     return this.permissionPolicyResolutionToPrepare(
       evaluation.result,
       context,
@@ -128,7 +121,6 @@ export class PermissionManager {
         detail: context.args,
       };
     const action = context.execution.description ?? `Call ${name}`;
-    const startedAt = Date.now();
 
     let response: ApprovalResponse;
     let requestedApproval = false;
@@ -157,17 +149,6 @@ export class PermissionManager {
           { signal },
         );
       } catch (error) {
-        this.agent.telemetry.track('permission_approval_result', {
-          policy_name: policyName ?? null,
-          tool_name: name,
-          permission_mode: this.mode,
-          result: 'error',
-          approval_surface: display.kind,
-          duration_ms: Date.now() - startedAt,
-          session_cache_written: false,
-          has_feedback: false,
-          trace_id: context.traceId,
-        });
         void this.agent.hooks?.fireAndForgetTrigger?.('PermissionResult', {
           matcherValue: name,
           inputData: {
@@ -218,20 +199,6 @@ export class PermissionManager {
       action,
       sessionApprovalRule,
       result: response,
-    });
-    this.agent.telemetry.track('permission_approval_result', {
-      policy_name: policyName ?? null,
-      tool_name: name,
-      permission_mode: this.mode,
-      result:
-        response.decision === 'approved' && response.scope === 'session'
-          ? 'approved_for_session'
-          : response.decision,
-      approval_surface: display.kind,
-      duration_ms: Date.now() - startedAt,
-      session_cache_written: sessionApprovalRule !== undefined,
-      has_feedback: response.feedback !== undefined && response.feedback.length > 0,
-      trace_id: context.traceId,
     });
 
     const resolved = result.resolveApproval?.(response);

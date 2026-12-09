@@ -381,8 +381,7 @@ describe('SessionSubagentHost', () => {
   });
 
   it('runs a child agent turn and returns the last assistant text', async () => {
-    const telemetryTrack = vi.fn();
-    const parent = testAgent({ telemetry: { track: telemetryTrack } });
+    const parent = testAgent();
     parent.configure();
     await parent.rpc.setPermission({ mode: 'yolo' });
     parent.agent.permission.rules.splice(0, parent.agent.permission.rules.length, {
@@ -427,13 +426,6 @@ describe('SessionSubagentHost', () => {
         }),
       }),
     );
-    expect(telemetryTrack).toHaveBeenCalledWith('subagent_created', {
-      subagent_name: 'explore',
-      run_in_background: false,
-      agent_id: 'agent-0',
-      parent_agent_id: 'main',
-      parent_tool_call_id: 'call_agent',
-    });
     expect(parent.allEvents).toContainEqual(
       expect.objectContaining({
         type: '[rpc]',

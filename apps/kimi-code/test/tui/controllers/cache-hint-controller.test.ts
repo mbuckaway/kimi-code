@@ -48,7 +48,6 @@ function makeHost(
     harness: { auth: { getCachedAccessToken: vi.fn(async () => 'tok') } } as never,
     session: (overrides.session ?? { id: 's1' }) as never,
     state: state as never,
-    track: vi.fn(),
     setAppState: vi.fn((patch) => Object.assign(state.appState, patch)),
     mountEditorReplacement: vi.fn(),
     restoreEditor: vi.fn(),
@@ -198,10 +197,6 @@ describe('CacheHintController scenario 2 (idle submit)', () => {
     await vi.waitFor(() => {
       expect(host.mountEditorReplacement).toHaveBeenCalled();
     });
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_hint_shown',
-      expect.objectContaining({ scene: 'idle' }),
-    );
     vi.restoreAllMocks();
   });
 
@@ -314,10 +309,6 @@ describe('CacheHintController scenario 2 (idle submit)', () => {
 
     expect(controller.maybeInterceptOnSubmit('hello')).toBe(true);
     expect(host.mountEditorReplacement).toHaveBeenCalledOnce();
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_hint_shown',
-      expect.objectContaining({ scene: 'idle', model: 'k2' }),
-    );
     vi.restoreAllMocks();
   });
 
@@ -362,10 +353,6 @@ describe('CacheHintController scenario 2 (idle submit)', () => {
     dialog.handleInput('\r');
     await flush();
     expect(host.sendNormalUserInput).toHaveBeenCalledWith('hello', undefined);
-    expect(host.track).toHaveBeenCalledWith('cache_hint_action', {
-      action: 'continue',
-      scene: 'idle',
-    });
   });
 
   it('restores the input on Esc without sending', async () => {
@@ -520,13 +507,6 @@ describe('CacheHintController cache-break detection', () => {
     inputCacheCreation: 0,
   });
 
-  it('does not judge the first measured step', () => {
-    const { host } = makeHost();
-    const controller = new CacheHintController(host);
-    controller.noteStepUsage(u(10000));
-    expect(host.track).not.toHaveBeenCalled();
-  });
-
   it('records cache activity on a completed step, even one without usage', () => {
     peekMock.mockReturnValue(CONFIG);
     const { host } = makeHost();
@@ -541,73 +521,6 @@ describe('CacheHintController cache-break detection', () => {
     vi.restoreAllMocks();
   });
 
-  it('reports a drop beyond the ratio and token gates with both usages', () => {
-    const { host } = makeHost();
-    const controller = new CacheHintController(host);
-    controller.noteStepUsage(u(10000));
-    controller.noteStepUsage(u(7000));
-
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_break_detected',
-      expect.objectContaining({
-        prev_model: 'k2',
-        curr_model: 'k2',
-        prev_input_cache_read: 10000,
-        curr_input_cache_read: 7000,
-        cache_read_drop_ratio: 0.3,
-      }),
-    );
-  });
-
-  it('stays quiet within the ratio gate or under the token threshold', () => {
-    const a = makeHost();
-    const controllerA = new CacheHintController(a.host);
-    controllerA.noteStepUsage(u(100000));
-    controllerA.noteStepUsage(u(96000)); // 4% drop — inside the ratio gate
-    expect(a.host.track).not.toHaveBeenCalled();
-
-    const b = makeHost();
-    const controllerB = new CacheHintController(b.host);
-    controllerB.noteStepUsage(u(4000));
-    controllerB.noteStepUsage(u(2500)); // drop 1500 ≤ 2000 — under the token threshold
-    expect(b.host.track).not.toHaveBeenCalled();
-  });
-
-  it('skips unmeasured usage without touching the baseline', () => {
-    const { host } = makeHost();
-    const controller = new CacheHintController(host);
-    controller.noteStepUsage(u(10000));
-    controller.noteStepUsage(undefined);
-    controller.noteStepUsage({ inputOther: 0, output: 0, inputCacheRead: 0, inputCacheCreation: 0 });
-    controller.noteStepUsage(u(5000));
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_break_detected',
-      expect.objectContaining({ prev_input_cache_read: 10000, curr_input_cache_read: 5000 }),
-    );
-  });
-
-  it('resets the baseline on compaction, but records a mid-session model/effort switch', () => {
-    const { host, state } = makeHost();
-    const controller = new CacheHintController(host);
-    controller.noteStepUsage(u(10000));
-    controller.resetCacheBreakBaseline();
-    controller.noteStepUsage(u(100)); // post-compaction drop is expected
-    expect(host.track).not.toHaveBeenCalled();
-
-    // A model switch busts the cache key — that drop IS the signal to record.
-    controller.noteStepUsage(u(10000));
-    state.appState.model = 'other-model';
-    controller.noteStepUsage(u(100));
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_break_detected',
-      expect.objectContaining({
-        prev_model: 'k2',
-        curr_model: 'other-model',
-        prev_input_cache_read: 10000,
-        curr_input_cache_read: 100,
-      }),
-    );
-  });
 });
 
 describe('CacheHintController scenario 1 (resume)', () => {
@@ -634,10 +547,7 @@ describe('CacheHintController scenario 1 (resume)', () => {
     const controller = new CacheHintController(host);
 
     await showOnResumeAndDismiss(controller, host);
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_hint_shown',
-      expect.objectContaining({ scene: 'resume' }),
-    );
+    expect(host.mountEditorReplacement).toHaveBeenCalledOnce();
   });
 
   it('shows at most once per session', async () => {
@@ -783,10 +693,6 @@ describe('CacheHintController scenario 1 (resume)', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now + 660_000);
     expect(controller.maybeInterceptOnSubmit('hello')).toBe(true);
     expect(host.mountEditorReplacement).toHaveBeenCalledOnce();
-    expect(host.track).toHaveBeenCalledWith(
-      'cache_hint_shown',
-      expect.objectContaining({ scene: 'idle' }),
-    );
     vi.restoreAllMocks();
   });
 });

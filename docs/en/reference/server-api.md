@@ -306,7 +306,6 @@ On success, `data` is the config object; its fields mirror the top-level domains
 | `subagent` | object | Subagent configuration |
 | `secondary_model` | object | Secondary model pool for subagents |
 | `experimental` | object | Experimental flag id → enabled |
-| `telemetry` | boolean | Whether anonymous telemetry is enabled |
 | `raw` | object | Raw parsed `config.toml` content, unmodeled fields included |
 
 #### `POST /api/v1/config`
@@ -339,7 +338,6 @@ The body is a partial config object — any subset of the response domains above
 | `subagent` | body | object | Subagent configuration |
 | `secondary_model` | body | object | Secondary model pool for subagents |
 | `experimental` | body | object | Experimental flag id → enabled |
-| `telemetry` | body | boolean | Whether anonymous telemetry is enabled |
 
 On success, `data` is the full updated config in the same shape as `GET /api/v1/config`.
 

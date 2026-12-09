@@ -7,8 +7,7 @@
  *
  * Wire-up:
  *  - A {@link KimiHarness} is constructed with the kimi-code host identity
- *    and a dedicated `uiMode: 'acp'` so downstream telemetry can
- *    distinguish ACP sessions from the TUI.
+ *    and a dedicated `uiMode: 'acp'`.
  *  - {@link runAcpServer} owns the JSON-RPC stdio bridge and redirects
  *    rogue `console.*` traffic to stderr.
  *  - `--socket <path>` (or `[acp].socket` in config.toml) pivots to

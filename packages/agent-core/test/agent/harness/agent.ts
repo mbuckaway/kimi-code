@@ -26,7 +26,6 @@ import { ProviderManager } from '../../../src/session/provider-manager';
 import type { QuestionResult, RPCCallOptions, SDKAgentRPC } from '../../../src/rpc';
 import type { AgentAPI } from '../../../src/rpc/core-api';
 import type { ToolServices } from '../../../src/tools/support/services';
-import type { TelemetryClient } from '../../../src/telemetry';
 import type { PromisifyMethods } from '../../../src/utils/types';
 import { createFakeKaos } from '../../tools/fixtures/fake-kaos';
 import { testKaos } from '../../fixtures/test-kaos';
@@ -106,7 +105,6 @@ export interface TestAgentOptions {
   readonly onEvent?: ((event: AgentRecord) => AgentRecord | undefined) | undefined;
   readonly persistence?: AgentRecordPersistence | undefined;
   readonly homedir?: AgentOptions['homedir'];
-  readonly telemetry?: TelemetryClient | undefined;
   readonly log?: Logger;
   readonly experimentalFlags?: AgentOptions['experimentalFlags'];
   readonly initialStrippedMediaKeys?: AgentOptions['initialStrippedMediaKeys'];
@@ -196,7 +194,6 @@ export class AgentTestContext {
       type: options.type,
       permission: options.permission,
       hookEngine: options.hookEngine,
-      telemetry: options.telemetry,
       log: options.log,
       experimentalFlags: options.experimentalFlags,
       initialStrippedMediaKeys: options.initialStrippedMediaKeys,

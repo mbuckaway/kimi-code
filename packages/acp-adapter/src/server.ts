@@ -58,7 +58,7 @@ import { LocalKaos, type Kaos } from '@moonshot-ai/kaos';
 import { TERMINAL_AUTH_METHOD, buildTerminalAuthMethod } from './auth-methods';
 import { redirectConsoleToStderr } from './log-guard';
 import { AcpKaos } from './kaos-acp';
-import { AcpSession, type TelemetryTrackFn } from './session';
+import { AcpSession } from './session';
 import { buildSessionConfigOptions } from './config-options';
 import { availableCommandsUpdateNotification } from './events-map';
 import { acpMcpServersToConfigs } from './mcp';
@@ -384,7 +384,6 @@ export class AcpServer implements Agent {
       workDir: params.cwd,
       kaos: acpKaos,
       persistenceKaos,
-      sessionStartedProperties: { mode: 'new' },
       // @ts-expect-error — `mcpServers` is a kernel-side extension
       // (agent-core `CreateSessionPayload`) the SDK transparently
       // forwards via spread. See block comment above.
@@ -396,7 +395,6 @@ export class AcpServer implements Agent {
       this.conn,
       session,
       this.clientCapabilities,
-      this.makeTelemetryTrack(),
       currentModelId,
       this.harness,
       currentThinkingEffort,
@@ -482,7 +480,7 @@ export class AcpServer implements Agent {
    * {@link setupSessionFromExisting} (auth gate, conn guard, harness
    * `resumeSession` with `session.not_found` mapping, AcpSession
    * construction, configOptions build). The only differences are:
-   * (a) telemetry mode is `'resume'` (vs `'load'`), and (b) no
+   * (a) the session-started mode is `'resume'` (vs `'load'`), and (b) no
    * `replayHistory()` call. See plan G4 (lines 106-170) for the
    * rationale, and gap-4.1 for the matching capability advertisement.
    */
@@ -554,7 +552,6 @@ export class AcpServer implements Agent {
         id: params.sessionId,
         kaos: acpKaos,
         persistenceKaos,
-        sessionStartedProperties: { mode: params.mode },
         // @ts-expect-error — see block comment above; mcpServers is a
         // kernel-only field that the SDK forwards via spread.
         mcpServers,
@@ -600,7 +597,6 @@ export class AcpServer implements Agent {
       this.conn,
       session,
       this.clientCapabilities,
-      this.makeTelemetryTrack(),
       currentModelId,
       this.harness,
       currentThinkingEffort,
@@ -970,35 +966,6 @@ export class AcpServer implements Agent {
       });
       return 'off';
     }
-  }
-
-  /**
-   * Build a {@link TelemetryTrackFn} wrapper bound to the underlying
-   * harness so the {@link AcpSession} (and its reverse-RPC bridges in
-   * Phase 13) can emit PII-free breadcrumbs through the same
-   * `harness.track` channel. The wrapper
-   * shape is required by the broader `Record<string, unknown>` properties
-   * type {@link TelemetryTrackFn} uses — the harness's own `track` is
-   * typed against the narrower `TelemetryProperties` (a
-   * `Readonly<Record<string, boolean | number | string | undefined | null>>`),
-   * and TS won't widen the parameter type implicitly when assigning into
-   * a function-valued field. Phase 13's call sites (`session.ts:790,797,820,822,717`)
-   * only emit primitive-valued properties so the runtime narrowing is
-   * upheld by construction; the cast is purely a compile-time bridge.
-   *
-   * Returns `undefined` when the harness lacks `.track` (unit-test
-   * stubs); {@link AcpSession} treats absence as "silent passthrough"
-   * via {@link safeTrack}.
-   */
-  private makeTelemetryTrack(): TelemetryTrackFn | undefined {
-    const harness = this.harness;
-    if (typeof harness.track !== 'function') return undefined;
-    return (event, properties) => {
-      // Cast: the harness expects the narrower `TelemetryProperties`
-      // shape (Readonly<Record<string, primitive>>); Phase 13 callers
-      // only pass primitive values so the runtime contract holds.
-      harness.track(event, properties as Parameters<typeof harness.track>[1]);
-    };
   }
 
   private scheduleAvailableCommandsUpdate(sessionId: string): void {

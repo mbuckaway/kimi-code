@@ -3,7 +3,6 @@ import {
   ensureConfigFile,
   getRootLogger,
   KimiCore,
-  noopTelemetryClient,
   resolveConfigPath,
   resolveKimiHome,
   resolveLoggingConfig,
@@ -11,7 +10,6 @@ import {
   type OAuthTokenProviderResolver,
   type RPCMethods,
   type SDKAPI,
-  type TelemetryClient,
 } from '@moonshot-ai/agent-core';
 import type { Kaos } from '@moonshot-ai/kaos';
 import { assertKimiHostIdentity, createKimiDefaultHeaders } from '@moonshot-ai/kimi-code-oauth';
@@ -35,7 +33,6 @@ export interface SDKRpcClientOptions {
   readonly identity?: KimiHostIdentity;
   readonly resolveOAuthTokenProvider?: OAuthTokenProviderResolver;
   readonly skillDirs?: readonly string[];
-  readonly telemetry?: TelemetryClient;
   readonly onOAuthRefresh?: (outcome: OAuthRefreshOutcome) => void;
   /**
    * Host UI mode (`'print'` for `kimi -p`, `'cli'` for the TUI, ...). Forwarded
@@ -49,7 +46,6 @@ export class SDKRpcClient extends SDKRpcClientBase {
   readonly homeDir: string;
   readonly configPath: string;
   readonly identity: KimiHostIdentity | undefined;
-  readonly telemetry: TelemetryClient;
   readonly auth: KimiAuthFacade;
   readonly core: KimiCore;
 
@@ -64,7 +60,6 @@ export class SDKRpcClient extends SDKRpcClientBase {
       homeDir: this.homeDir,
       configPath: options.configPath,
     });
-    this.telemetry = options.telemetry ?? noopTelemetryClient;
     this.auth = new KimiAuthFacade({
       homeDir: this.homeDir,
       configPath: this.configPath,
@@ -82,7 +77,6 @@ export class SDKRpcClient extends SDKRpcClientBase {
       resolveOAuthTokenProvider:
         options.resolveOAuthTokenProvider ?? this.auth.resolveOAuthTokenProvider,
       skillDirs: options.skillDirs,
-      telemetry: this.telemetry,
       appVersion: this.identity?.version,
       uiMode: options.uiMode,
     });
@@ -146,14 +140,11 @@ export function createKimiHarness(options: KimiHarnessOptions): KimiHarness {
   const rpc = new SDKRpcClient(options);
   return new KimiHarness(rpc, {
     identity: rpc.identity,
-    uiMode: options.uiMode,
     homeDir: rpc.homeDir,
     configPath: rpc.configPath,
     auth: rpc.auth,
-    telemetry: rpc.telemetry,
     ensureConfigFile: () => rpc.ensureConfigFile(),
     onClose: () => rpc.close(),
     imageLimits: rpc.core.imageLimits,
-    sessionStartedProperties: options.sessionStartedProperties,
   });
 }

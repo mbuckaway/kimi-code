@@ -4,9 +4,6 @@ import type {
   PromptOrigin as CorePromptOrigin,
   ResumeSessionResult,
   ShellEnvironment,
-  TelemetryClient,
-  TelemetryContextPatch,
-  TelemetryProperties,
 } from '@moonshot-ai/agent-core';
 import type { SessionMessageOrigin } from '@moonshot-ai/agent-core-v2/agent/contextMemory/types';
 import type { Kaos } from '@moonshot-ai/kaos';
@@ -96,7 +93,6 @@ export type {
 } from '@moonshot-ai/agent-core';
 
 export type { KimiHostIdentity, OAuthRefreshOutcome };
-export type { TelemetryClient, TelemetryContextPatch, TelemetryProperties };
 export type { ContentPart, Role, ThinkingEffort, ToolCall } from '@moonshot-ai/kosong';
 // Contributed commands are an agent-core-v2 seam; the type is re-exported
 // from the v2 engine (v1 sessions report an empty command set).
@@ -175,9 +171,7 @@ export interface KimiHarnessOptions {
    * {@link CreateSessionOptions.agentFiles} instead.
    */
   readonly agentFiles?: readonly string[];
-  readonly telemetry?: TelemetryClient | undefined;
   readonly onOAuthRefresh?: ((outcome: OAuthRefreshOutcome) => void) | undefined;
-  readonly sessionStartedProperties?: TelemetryProperties;
 }
 
 export interface CreateSessionOptions {
@@ -201,7 +195,6 @@ export interface CreateSessionOptions {
    * highest precedence; an invalid file fails session creation.
    */
   readonly agentFiles?: readonly string[];
-  readonly sessionStartedProperties?: TelemetryProperties;
   /**
    * Print-mode (`kimi -p`) only: when the main agent ends a turn while
    * background subagents (`kind === 'agent'`) are still running, hold the turn
@@ -240,7 +233,6 @@ export interface ResumeSessionInput {
    * transferring the entire history over the RPC boundary.
    */
   readonly replayTurnLimit?: number;
-  readonly sessionStartedProperties?: TelemetryProperties;
 }
 
 export interface ReloadSessionInput extends ResumeSessionInput {

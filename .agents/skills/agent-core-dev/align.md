@@ -109,7 +109,6 @@ Reference mapping (a **starting point**, not gospel — verify against the curre
 | `di/` | `_base/di` |
 | `errors/`, `errors.ts` | `_base/errors` + co-located domain errors |
 | `flags/` | `flag` |
-| `telemetry.ts` | `telemetry` |
 | `agent/records/` | (records split) — verify in v2 `src/` |
 
 When the table says "verify", or when v1 and v2 have diverged, **read the v2 `src/` tree and decide from the code** — do not invent a mapping.

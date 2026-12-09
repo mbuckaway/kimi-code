@@ -10,7 +10,6 @@ import {
   CronDeleteTool,
   type CronDeleteInput,
 } from '../../../src/tools/cron/cron-delete';
-import { CRON_DELETED } from '../../../src/tools/cron/telemetry-events';
 import type {
   ExecutableToolErrorResult,
   ExecutableToolResult,
@@ -102,24 +101,19 @@ describe('CronDeleteTool', () => {
     );
     expect(manager.store.list()).toHaveLength(0);
 
-    // Exactly one telemetry event, keyed on the deleted id.
-    expect(stub.telemetryCalls).toHaveLength(1);
-    expect(stub.telemetryCalls[0]!.event).toBe(CRON_DELETED);
-    expect(stub.telemetryCalls[0]!.props).toEqual({ task_id: task.id });
 
     // The delete tool never steers — guard against an accidental wiring
     // mistake that would inject the prompt at delete time.
     expect(stub.steerCalls).toHaveLength(0);
   });
 
-  it('reports an error when the id is well-formed but absent, with no telemetry', async () => {
+  it('reports an error when the id is well-formed but absent', async () => {
     const { stub, manager, tool } = makeHarness();
     // No tasks seeded — the lookup miss is the path under test.
     const msg = assertError(await runTool(tool, { id: '0123abcd' }));
     expect(msg).toMatchInlineSnapshot(`"No cron job with id 0123abcd."`);
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('rejects an uppercase id (format check, no store mutation)', async () => {
@@ -139,7 +133,6 @@ describe('CronDeleteTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(1);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('rejects a too-short id', async () => {
@@ -150,7 +143,6 @@ describe('CronDeleteTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('rejects a non-hex id of the right length', async () => {
@@ -161,7 +153,6 @@ describe('CronDeleteTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 
   it('rejects an empty id', async () => {
@@ -172,6 +163,5 @@ describe('CronDeleteTool', () => {
     );
 
     expect(manager.store.list()).toHaveLength(0);
-    expect(stub.telemetryCalls).toHaveLength(0);
   });
 });

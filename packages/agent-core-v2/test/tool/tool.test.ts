@@ -73,7 +73,6 @@ import type { Event2 } from '#/app/event/event2';
 import { IConfigService } from '#/app/config/config';
 import { IFlagService } from '#/app/flag/flag';
 import { normalizeAgentProfile, type AgentProfile } from '#/app/agentProfileCatalog/agentProfileCatalog';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import { ISessionMetadata, type AgentMeta } from '#/session/sessionMetadata/sessionMetadata';
 import { ISessionAgentProfileCatalog } from '#/session/sessionAgentProfileCatalog/sessionAgentProfileCatalog';
 import type {
@@ -2009,43 +2008,6 @@ describe('Agent tool execution contract', () => {
     expect(lifecycle.run).not.toHaveBeenCalled();
   });
 
-  it('marks fork consistently in every subagent_created telemetry emission', async () => {
-    const lifecycle = createAgentLifecycleStub({
-      createAgentIds: ['agent-child'],
-      runCompletion: async () => ({ summary: 'child result' }),
-    });
-    const telemetryRecords: { event: string; properties: unknown }[] = [];
-    const context = createAgentToolContext(lifecycle, forkFlags());
-    lifecycle.addHandle(
-      'main',
-      'agent',
-      new Map<unknown, unknown>([
-        [
-          ITelemetryService,
-          {
-            ...noopTelemetryService,
-            track2: (event: string, properties: unknown) => {
-              telemetryRecords.push({ event, properties });
-            },
-          },
-        ],
-      ]),
-    );
-
-    const result = await executeAgentTool(context, {
-      prompt: 'Continue the analysis',
-      description: 'Fork context',
-      fork: true,
-    });
-
-    expect(result.isError).not.toBe(true);
-    const created = telemetryRecords.filter((record) => record.event === 'subagent_created');
-    expect(created.length).toBeGreaterThan(0);
-    for (const record of created) {
-      expect(record.properties).toMatchObject({ fork: true });
-    }
-  });
-
   it('spawns a foreground subagent and returns its summary', async () => {
     const lifecycle = createAgentLifecycleStub({
       createAgentIds: ['agent-child'],
@@ -2395,7 +2357,6 @@ describe('Agent tool execution contract', () => {
         ],
       ]),
     );
-    const telemetryRecords: Array<{ event: string; properties: unknown }> = [];
     const dispatcher = {
       _serviceBrand: undefined,
       dispatch: async (event: Event2) => {
@@ -2414,14 +2375,6 @@ describe('Agent tool execution contract', () => {
             return agentStateService;
           }
           if (serviceId === IAgentLifecycleService) return lifecycle;
-          if (serviceId === ITelemetryService) {
-            return {
-              ...noopTelemetryService,
-              track2: (event: string, properties: unknown) => {
-                telemetryRecords.push({ event, properties });
-              },
-            };
-          }
           return undefined;
         }) as IAgentScopeHandle['accessor']['get'],
       },
@@ -2453,18 +2406,6 @@ describe('Agent tool execution contract', () => {
       callerAgentId: 'main',
       model: 'provider/secondary',
       thinkingEffort: 'off',
-    });
-    expect(telemetryRecords).toContainEqual({
-      event: 'subagent_created',
-      properties: {
-        subagent_name: 'explore',
-        run_in_background: false,
-        fork: false,
-        agent_id: 'agent-child',
-        model: 'provider/secondary',
-        parent_agent_id: 'main',
-        parent_tool_call_id: 'call_agent',
-      },
     });
     expect(events.find((event) => event.type === 'subagent.completed')).toMatchObject({
       subagentId: 'agent-child',

@@ -530,17 +530,6 @@ export class ContextMemory {
       vacuousDropped,
       toolCallIds,
     });
-    this.agent.telemetry.track('context_projection_repaired', {
-      reordered,
-      synthesized,
-      dropped_orphan: droppedOrphan,
-      duplicate_calls_dropped: duplicateCallsDropped,
-      duplicate_results_dropped: duplicateResultsDropped,
-      leading_dropped: leadingDropped,
-      assistants_merged: assistantsMerged,
-      whitespace_dropped: whitespaceDropped,
-      vacuous_dropped: vacuousDropped,
-    });
   }
 
   get messages(): Message[] {

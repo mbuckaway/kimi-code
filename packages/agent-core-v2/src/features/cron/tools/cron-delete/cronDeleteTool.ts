@@ -52,8 +52,6 @@ export class CronDeleteTool implements ICronDeleteTool {
           };
         }
 
-        this.cron.emitDeleted(args.id, this.scopeContext.agentId);
-
         return {
           output: `Deleted cron job ${args.id}.`,
           isError: false,

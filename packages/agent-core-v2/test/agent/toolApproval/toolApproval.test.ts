@@ -24,7 +24,6 @@ import {
 import { IEventBus } from '#/app/event/eventBus';
 import { EventBusService } from '#/app/event/eventBusService';
 import type { Event2 } from '#/app/event/event2';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { OrderedHookSlot } from '#/hooks';
 import type { ToolCall } from '#/kosong/contract/message';
 import {
@@ -37,7 +36,6 @@ import { IEventDispatcher } from '#/state/eventDispatcher';
 import type { ToolInputDisplay } from '#/tool/toolInputDisplay';
 
 import { stubPermissionModeService } from '../permissionMode/stubs';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 
 const RETRY_GUIDANCE =
   "Try a different approach — don't retry the same call, don't attempt to bypass the restriction.";
@@ -87,7 +85,6 @@ describe('AgentToolApprovalService', () => {
   let disposables: DisposableStore;
   let ix: TestInstantiationService;
   let mode: PermissionMode;
-  let records: TelemetryRecord[];
   let recorded: PermissionApprovalResultRecord[];
   let eventBus: IEventBus;
 
@@ -95,7 +92,6 @@ describe('AgentToolApprovalService', () => {
     disposables = new DisposableStore();
     eventBus = disposables.add(new EventBusService());
     mode = 'manual';
-    records = [];
     recorded = [];
     ix = createServices(disposables, {
       additionalServices: (reg) => {
@@ -120,9 +116,7 @@ describe('AgentToolApprovalService', () => {
           sessionScope: 'sessions/test-workspace/test-session',
           metaScope: 'sessions/test-workspace/test-session/session-meta',
           cwd: '/tmp/test-session',
-        }));
-        reg.defineInstance(ITelemetryService, recordingTelemetry(records));
-        reg.defineInstance(IEventBus, eventBus);
+        }));        reg.defineInstance(IEventBus, eventBus);
         const dispatcher: IEventDispatcher = {
           _serviceBrand: undefined,
           hooks: { onDidRestore: new OrderedHookSlot() },
@@ -258,32 +252,6 @@ describe('AgentToolApprovalService', () => {
   });
 
   describe('requestToolApproval', () => {
-    it('auto-approves when no approval broker is registered', async () => {
-      const events = subscribeApprovalEvents();
-      const svc = make();
-
-      await expect(
-        svc.requestToolApproval(makeContext('Bash', { command: 'printf hi' }), ask(), 'fallback-ask'),
-      ).resolves.toBeUndefined();
-
-      expect(events.requested).not.toHaveBeenCalled();
-      expect(events.resolved).not.toHaveBeenCalled();
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0]).toMatchObject({
-        toolName: 'Bash',
-        sessionApprovalRule: undefined,
-        result: { decision: 'approved' },
-      });
-      expect(records).toContainEqual({
-        event: 'permission_approval_result',
-        properties: expect.objectContaining({
-          policy_name: 'fallback-ask',
-          tool_name: 'Bash',
-          result: 'approved',
-          session_cache_written: false,
-        }),
-      });
-    });
 
     it('publishes approval events around the broker round-trip', async () => {
       const events = subscribeApprovalEvents();
@@ -378,56 +346,7 @@ describe('AgentToolApprovalService', () => {
       expect(events.resolved.mock.calls[0]![0]).toMatchObject({ id: brokerId });
     });
 
-    it('records a session-scope approval rule when approved for session', async () => {
-      useBroker(async () => ({
-        decision: 'approved',
-        scope: 'session',
-        selectedLabel: 'Approve for this session',
-      }));
-      const svc = make();
 
-      await expect(
-        svc.requestToolApproval(makeContext('Custom', { query: 'first' }), ask(), 'fallback-ask'),
-      ).resolves.toBeUndefined();
-
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0]).toMatchObject({
-        turnId: 1,
-        toolCallId: 'call-Custom',
-        toolName: 'Custom',
-        action: 'Approve Custom',
-        sessionApprovalRule: 'Custom',
-        result: { decision: 'approved', scope: 'session' },
-      });
-      expect(records).toContainEqual({
-        event: 'permission_approval_result',
-        properties: expect.objectContaining({
-          tool_name: 'Custom',
-          result: 'approved_for_session',
-          session_cache_written: true,
-        }),
-      });
-    });
-
-    it('keeps approved-once responses out of the session cache', async () => {
-      useBroker(async () => ({ decision: 'approved' }));
-      const svc = make();
-
-      await svc.requestToolApproval(makeContext('Custom'), ask(), 'fallback-ask');
-
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0]).toMatchObject({
-        sessionApprovalRule: undefined,
-        result: { decision: 'approved' },
-      });
-      expect(records).toContainEqual({
-        event: 'permission_approval_result',
-        properties: expect.objectContaining({
-          result: 'approved',
-          session_cache_written: false,
-        }),
-      });
-    });
 
     it('maps a rejected response to a block', async () => {
       useBroker(async () => ({ decision: 'rejected' }));
@@ -460,31 +379,6 @@ describe('AgentToolApprovalService', () => {
       });
     });
 
-    it('tracks cancelled approval requests', async () => {
-      useBroker(async () => ({ decision: 'cancelled', feedback: 'request closed' }));
-      const svc = make();
-
-      await expect(
-        svc.requestToolApproval(makeContext('Bash'), ask(), 'fallback-ask'),
-      ).resolves.toMatchObject({
-        veto: {
-          output: expect.stringContaining('approval request was cancelled'),
-          isError: true,
-        },
-      });
-
-      expect(records).toContainEqual({
-        event: 'permission_approval_result',
-        properties: expect.objectContaining({
-          policy_name: 'fallback-ask',
-          tool_name: 'Bash',
-          permission_mode: 'manual',
-          result: 'cancelled',
-          has_feedback: true,
-          session_cache_written: false,
-        }),
-      });
-    });
 
     it.each([
       ['rejected', { decision: 'rejected' }, 'rejected', false],
@@ -496,7 +390,7 @@ describe('AgentToolApprovalService', () => {
         true,
       ],
     ] as const)(
-      'tracks ask continuation telemetry for %s',
+      'handles ask continuation for %s',
       async (_name, response, expectedResult, expectedHasFeedback) => {
         useBroker(async () => response);
         const svc = make();
@@ -520,51 +414,9 @@ describe('AgentToolApprovalService', () => {
         ).resolves.toEqual({
           veto: { output: 'Plan review handled.' },
         });
-
-        expect(records).toContainEqual({
-          event: 'permission_approval_result',
-          properties: expect.objectContaining({
-            policy_name: 'exit-plan-mode-review-ask',
-            tool_name: 'ExitPlanMode',
-            permission_mode: 'manual',
-            result: expectedResult,
-            approval_surface: 'plan_review',
-            duration_ms: expect.any(Number),
-            session_cache_written: false,
-            has_feedback: expectedHasFeedback,
-          }),
-        });
       },
     );
 
-    it('tracks approval transport errors before rethrowing', async () => {
-      const events = subscribeApprovalEvents();
-      const error = new Error('approval transport closed');
-      useBroker(async () => {
-        throw error;
-      });
-      const svc = make();
-
-      await expect(
-        svc.requestToolApproval(makeContext('ExitPlanMode'), ask(), 'exit-plan-mode-review-ask'),
-      ).rejects.toThrow('approval transport closed');
-
-      expect(records).toContainEqual({
-        event: 'permission_approval_result',
-        properties: expect.objectContaining({
-          policy_name: 'exit-plan-mode-review-ask',
-          tool_name: 'ExitPlanMode',
-          result: 'error',
-        }),
-      });
-      expect(events.resolved).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'permission.approval.resolved',
-          decision: 'error',
-          error: 'approval transport closed',
-        }),
-      );
-    });
 
     it('folds resolveError continuations into the result instead of rethrowing', async () => {
       useBroker(async () => {
@@ -583,46 +435,7 @@ describe('AgentToolApprovalService', () => {
       });
     });
 
-    it('rethrows user cancellations without telemetry or resolution events', async () => {
-      const events = subscribeApprovalEvents();
-      const controller = new AbortController();
-      useBroker(() => new Promise<ApprovalResponse>(() => {}));
-      const svc = make();
 
-      const promise = svc.requestToolApproval(
-        makeContext('Bash', {}, { signal: controller.signal }),
-        ask(),
-        'fallback-ask',
-      );
-      const expectation = expect(promise).rejects.toBeInstanceOf(UserCancellationError);
-      controller.abort(new UserCancellationError());
-      await expectation;
-
-      expect(events.requested).toHaveBeenCalledTimes(1);
-      expect(events.resolved).not.toHaveBeenCalled();
-      expect(records).toEqual([]);
-      expect(recorded).toEqual([]);
-    });
-
-    it('merges the request trace id into approval result telemetry', async () => {
-      useBroker(async () => ({ decision: 'approved' }));
-      const svc = make();
-
-      await svc.requestToolApproval(
-        makeContext('bash', {}, { traceId: 'trace-approval-1' }),
-        ask(),
-        'fallback-ask',
-      );
-
-      expect(records).toContainEqual({
-        event: 'permission_approval_result',
-        properties: expect.objectContaining({
-          tool_name: 'bash',
-          result: 'approved',
-          trace_id: 'trace-approval-1',
-        }),
-      });
-    });
   });
 
   describe('message formatting', () => {

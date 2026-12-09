@@ -18,7 +18,6 @@ import { WorkspaceFsService } from '#/workspace/workspaceFs/fsService';
 import { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import { IRuntimeResolver } from '#/workspace/workspaceInstance/workspaceInstanceManager';
 import { FakeRuntime } from '#/runtime/fakeRuntime';
-import { ITelemetryService, type TelemetryProperties } from '#/app/telemetry/telemetry';
 import { IWorkspaceContext } from '#/workspace/workspaceContext/workspaceContext';
 import { IWorkspaceDirs } from '#/workspace/workspaceDirs/workspaceDirs';
 import { IWorkspaceGitService } from '#/workspace/workspaceGit/workspaceGit';
@@ -308,26 +307,6 @@ function makeStreamingProcess(lines: readonly string[]): {
   return { proc, wasKilled: () => killed, yieldedLines: () => yielded };
 }
 
-function telemetryStub(events: Array<{ event: string; properties: Record<string, unknown> }>): ITelemetryService {
-  return {
-    _serviceBrand: undefined,
-    track: (event: string, properties?: TelemetryProperties) => {
-      events.push({ event, properties: properties ?? {} });
-    },
-    track2: (event, properties) => {
-      events.push({ event, properties: (properties as TelemetryProperties | undefined) ?? {} });
-    },
-    withContext: () => telemetryStub(events),
-    setContext: () => {},
-    addAppender: () => ({ dispose: () => {} }),
-    removeAppender: () => {},
-    setAppender: () => {},
-    setEnabled: () => {},
-    flush: async () => {},
-    shutdown: async () => {},
-  };
-}
-
 beforeEach(() => {
   _clearScopedRegistryForTests();
   registerScopedService(
@@ -399,7 +378,6 @@ function makeSession(
     stubPair(IWorkspaceDirs, stubWorkspaceDirs(additionalDirs)),
     stubPair(IHostFileSystem, fakeFs(files, symlinks, symlinkTargets)),
     stubPair(IHostProcessService, runner ?? fakeRunner(handler)),
-    stubPair(ITelemetryService, telemetryStub(events)),
     stubPair(IWorkspaceGitService, workspaceGitStub(git)),
   ]);
   return workspace.accessor.get(IWorkspaceFsService);
@@ -834,10 +812,6 @@ describe('WorkspaceFsService.suggest', () => {
       show_hidden: false,
     });
     expect(result.items.map((i) => i.path)).toContain('src/foo.ts');
-    expect(events).toContainEqual({
-      event: 'fs_suggest_node_fallback',
-      properties: { reason: 'rg_missing' },
-    });
 
     const pathResult = await fs.suggest({
       query: 'src/nested',
@@ -903,10 +877,6 @@ describe('WorkspaceFsService.suggest', () => {
       show_hidden: false,
     });
     expect(result.items.map((i) => i.path)).toContain('src/foo.ts');
-    expect(events).toContainEqual({
-      event: 'fs_suggest_node_fallback',
-      properties: { reason: 'rg_error' },
-    });
   });
 
   it('falls back to the node walk when rg exits with an error status', async () => {
@@ -929,10 +899,6 @@ describe('WorkspaceFsService.suggest', () => {
       show_hidden: false,
     });
     expect(result.items.map((i) => i.path)).toContain('src/foo.ts');
-    expect(events).toContainEqual({
-      event: 'fs_suggest_node_fallback',
-      properties: { reason: 'rg_error' },
-    });
   });
 
   it('filters the root listing before applying the limit', async () => {
@@ -1230,10 +1196,6 @@ describe('WorkspaceFsService.grep', () => {
     });
     expect(result.files).toHaveLength(1);
     expect(result.files[0]?.matches).toHaveLength(2);
-    expect(events).toContainEqual({
-      event: 'fs_grep_node_fallback',
-      properties: { reason: 'rg_missing' },
-    });
   });
 
   it('uses rg when available and parses its JSON output', async () => {
