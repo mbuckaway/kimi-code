@@ -75,7 +75,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
 
   private async execution(
     args: AskUserQuestionInput,
-    { toolCallId, signal, turnId, trace }: ExecutableToolContext,
+    { toolCallId, signal, turnId }: ExecutableToolContext,
   ): Promise<ExecutableToolResult> {
     if (args.background === true && !this.allowBackground()) {
       return { isError: true, output: BACKGROUND_UNAVAILABLE_MESSAGE };
@@ -87,10 +87,10 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
     }
 
     if (args.background === true) {
-      return this.executeInBackground(args, { toolCallId, turnId, signal, trace });
+      return this.executeInBackground(args, { toolCallId, turnId, signal });
     }
 
-    return this.executeQuestion(args, { toolCallId, turnId, signal, trace });
+    return this.executeQuestion(args, { toolCallId, turnId, signal });
   }
 
   private allowBackground(): boolean {
@@ -107,8 +107,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
       toolCallId,
       signal,
       turnId,
-      trace,
-    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId' | 'trace'>,
+    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId'>,
   ): ExecutableToolResult {
     if (signal.aborted) {
       signal.throwIfAborted();
@@ -119,7 +118,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
     try {
       taskId = this.tasks.registerTask(
         new QuestionBackgroundTask(
-          (taskSignal) => this.executeQuestion(args, { toolCallId, turnId, signal: taskSignal, trace }),
+          (taskSignal) => this.executeQuestion(args, { toolCallId, turnId, signal: taskSignal }),
           description,
           { questionCount: args.questions.length, toolCallId },
         ),
@@ -153,8 +152,7 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
       toolCallId,
       signal,
       turnId,
-      trace,
-    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId' | 'trace'>,
+    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId'>,
   ): Promise<ExecutableToolResult> {
     try {
       const result = await this.question.request(

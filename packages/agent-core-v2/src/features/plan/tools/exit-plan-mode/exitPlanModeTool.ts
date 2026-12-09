@@ -63,7 +63,7 @@ export class ExitPlanModeTool implements IExitPlanModeTool {
     return display;
   }
 
-  private async execution(args: ExitPlanModeInput): Promise<ExecutableToolResult> {
+  private async execution(_args: ExitPlanModeInput): Promise<ExecutableToolResult> {
     const status = await this.planMode.status();
     if (status === null) {
       return {

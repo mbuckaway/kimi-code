@@ -614,11 +614,9 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
     active: ActiveCompaction,
     data: Readonly<CompactionBeginData>,
   ): Promise<CompactionResult> {
-    const startedAt = Date.now();
     const originalHistory = [...this.context.get()];
     const tokensBefore = this.requestTokens(originalHistory);
     let retryCount = 0;
-    let thinkingEffort = this.profile.data().thinkingLevel;
 
     try {
       const signal = active.abortController.signal;
@@ -627,7 +625,6 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
       await this.hooks.onWillCompact.run(active);
 
       const resolvedModel = this.profile.resolveModelContext();
-      thinkingEffort = resolvedModel.thinkingLevel;
       const maxContextTokens = resolvedModel.modelCapabilities.max_context_tokens;
       const defaultCompactionCap =
         maxContextTokens > 0

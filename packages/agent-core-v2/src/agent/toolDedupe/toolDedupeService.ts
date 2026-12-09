@@ -67,10 +67,6 @@ function makeKey(toolName: string, args: unknown): string {
   return `${toolName} ${canonicalArgsKey(args)}`;
 }
 
-function argsHash(args: unknown): string {
-  return createHash('sha256').update(canonicalArgsKey(args)).digest('hex').slice(0, 8);
-}
-
 function callSignature(key: string): string {
   return createHash('sha256').update(key).digest('hex');
 }
@@ -322,7 +318,7 @@ export class AgentToolDedupeService extends Service implements IAgentToolDedupeS
     toolName: string,
     args: unknown,
     key: string,
-    trace: LLMRequestTrace | undefined,
+    _trace: LLMRequestTrace | undefined,
   ): void {
     const signature = callSignature(key);
     const record = this.turnCallRecords.get(signature);
@@ -386,7 +382,7 @@ export class AgentToolDedupeService extends Service implements IAgentToolDedupeS
     toolName: string,
     args: unknown,
     dupType: ToolCallDupType,
-    trace: LLMRequestTrace | undefined,
+    _trace: LLMRequestTrace | undefined,
   ): void {
     this.toolExecutor.recordDupType(toolCallId, dupType);
   }
@@ -396,7 +392,7 @@ export class AgentToolDedupeService extends Service implements IAgentToolDedupeS
     toolName: string,
     args: unknown,
     result: ToolDedupeResult,
-    trace: LLMRequestTrace | undefined,
+    _trace: LLMRequestTrace | undefined,
   ): Promise<ToolDedupeResult> {
     const key = this.callKeyByCallId.get(toolCallId);
     if (key === undefined) return result;

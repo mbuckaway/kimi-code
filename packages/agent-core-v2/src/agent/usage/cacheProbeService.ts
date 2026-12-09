@@ -2,7 +2,6 @@ import { Service } from '#/_base/di/service';
 import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { LifecycleScope } from '#/app/scopes';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
-import { inputTotal } from '#/kosong/contract/usage';
 import { IModelCatalog } from '#/kosong/model/catalog';
 import { ISessionUsageService } from '#/session/usage/sessionUsage';
 
@@ -28,14 +27,7 @@ export class AgentCacheProbeService extends Service implements IAgentCacheProbeS
 
   private probe(e: UsageRecordedContext): void {
     if (!e.firstRecord || e.source?.type !== 'turn') return;
-    let providerType: string | undefined;
-    let protocol: string | undefined;
-    try {
-      const model = this.models.get(e.model);
-      providerType = model.providerType ?? model.protocol;
-      protocol = model.protocol;
-    } catch { }
-      }
+  }
 }
 
 registerScopedService(

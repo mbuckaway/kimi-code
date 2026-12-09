@@ -117,7 +117,7 @@ export class ExitPlanModeTool implements BuiltinTool<ExitPlanModeInput> {
     return display;
   }
 
-  private async execution(args: ExitPlanModeInput): Promise<ExecutableToolResult> {
+  private async execution(_args: ExitPlanModeInput): Promise<ExecutableToolResult> {
     if (!this.agent.planMode.isActive) {
       return {
         isError: true,

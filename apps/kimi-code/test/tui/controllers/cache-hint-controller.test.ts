@@ -547,6 +547,7 @@ describe('CacheHintController scenario 1 (resume)', () => {
     const controller = new CacheHintController(host);
 
     await showOnResumeAndDismiss(controller, host);
+    expect(host.mountEditorReplacement).toHaveBeenCalledOnce();
   });
 
   it('shows at most once per session', async () => {

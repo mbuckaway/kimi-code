@@ -249,7 +249,6 @@ export class AgentLLMRequesterService implements IAgentLLMRequesterService {
     signal: AbortSignal | undefined,
   ): Promise<AgentLLMRequestFinish> {
     signal?.throwIfAborted();
-    const startedAt = Date.now();
     trace.set(undefined);
     try {
       return await this.runRequest(

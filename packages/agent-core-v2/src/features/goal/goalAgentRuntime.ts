@@ -424,7 +424,7 @@ async function resumeGoal(context: GoalOperationContext, input: ResumeGoalInput 
 
 async function setBudgetLimits(context: GoalOperationContext,
   input: { readonly budgetLimits: GoalBudgetLimits; },
-  actor: GoalActor = 'user',
+  _actor: GoalActor = 'user',
 ): Promise<GoalSnapshot> {
   assertSupportedAgent(context);
   const state = requireState(context);

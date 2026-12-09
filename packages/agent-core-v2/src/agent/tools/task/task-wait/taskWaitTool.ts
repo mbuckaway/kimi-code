@@ -166,8 +166,6 @@ export class WaitForTool implements IWaitForTool {
         args.task_id === undefined
           ? await this.waitAny(runningAtStart, timeoutMs, ctx.signal)
           : await this.tasks.wait(args.task_id, timeoutMs, ctx.signal);
-    } catch (error) {
-      throw error;
     } finally {
       progress.stop();
     }

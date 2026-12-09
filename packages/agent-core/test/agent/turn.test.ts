@@ -2047,45 +2047,6 @@ describe('Agent turn flow', () => {
     );
   });
 
-  it('does not reuse the previous step trace when beforeStep fails before a request', async () => {
-    const generate: GenerateFn = async (_provider, _system, _tools, _history, _callbacks, options) => {
-      options?.onTraceId?.('trace-step-1');
-      return {
-        id: 'mock-step-1',
-        message: {
-          role: 'assistant',
-          content: [{ type: 'text', text: 'running' }],
-          toolCalls: [
-            {
-              type: 'function',
-              id: 'call_traced',
-              name: 'Bash',
-              arguments: '{"command":"printf traced"}',
-            },
-          ],
-        },
-        usage: { inputOther: 1, output: 1, inputCacheRead: 0, inputCacheCreation: 0 },
-        finishReason: 'tool_calls',
-        rawFinishReason: 'tool_calls',
-        traceId: 'trace-step-1',
-      };
-    };
-    const ctx = testAgent({
-      generate,
-      kaos: createCommandKaos('traced'),
-    });
-    ctx.configure({ tools: ['Bash'] });
-    await ctx.rpc.setPermission({ mode: 'yolo' });
-    let beforeStepCalls = 0;
-    vi.spyOn(ctx.agent.fullCompaction, 'beforeStep').mockImplementation(async () => {
-      beforeStepCalls += 1;
-      if (beforeStepCalls === 2) throw new Error('before step failed');
-    });
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'run' }] });
-    await ctx.untilTurnEnd();
-  });
-
   it('omits the previous attempt trace when the final retry fails before headers', async () => {
     let calls = 0;
     const generate: GenerateFn = async () => {

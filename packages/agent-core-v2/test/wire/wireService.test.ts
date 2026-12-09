@@ -526,7 +526,19 @@ describe('WireService corruption repair', () => {
     const raw = `${currentMetadata()}\n${JSON.stringify({ type: 'wire.test.a' }).slice(0, 10)}`;
     await seedCorrupt(raw);
 
-    await collect(svc.readJournal());  });
+    const yielded = await collect(svc.readJournal());
+    expect(yielded).toEqual([
+      { type: 'metadata', protocol_version: WIRE_PROTOCOL_VERSION, created_at: 1 },
+    ]);
+    expect(capture.warnings).toHaveLength(1);
+    expect(capture.warnings[0]!.message).toBe('corrupted wire journal truncated to its valid prefix');
+    expect(capture.warnings[0]!.payload).toMatchObject({
+      reason: 'truncated',
+      outcome: 'repaired',
+      droppedCount: 1,
+      backupCreated: true,
+    });
+  });
 
   it('keeps restoring from the valid prefix when the on-disk repair itself fails', async () => {
     const capture: RepairCapture = { warnings: [] };

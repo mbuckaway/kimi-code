@@ -161,7 +161,6 @@ function deliverFire(
     toolCalls: [],
     origin,
   };
-  const buffered = runtime.get(IAgentLoopService).status().state === 'running';
   let launched: Promise<unknown>;
   try {
     launched = runtime.get(IAgentPromptService).inject(message);
@@ -229,7 +228,7 @@ async function processDue(
   }
   if (!delivered) return;
   if (task.recurring === false || isStaleAt(runtime, task, firedAt)) {
-    const removed = removeTasks(runtime, [task.id]);
+    removeTasks(runtime, [task.id]);
     state.lastSeenAt.delete(task.id);
     state.seededFromStore.delete(task.id);
     return;

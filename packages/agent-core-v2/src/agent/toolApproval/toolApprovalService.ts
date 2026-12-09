@@ -126,7 +126,6 @@ export class AgentToolApprovalService extends Service implements IAgentToolAppro
       ...approvalRequest,
       toolInput: context.args,
     } satisfies PermissionApprovalRequestedPayload;
-    const startedAt = Date.now();
 
     let response: ApprovalResponse;
     const approvalService = this.tryApprovalService();
