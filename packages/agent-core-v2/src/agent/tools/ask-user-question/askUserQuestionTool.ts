@@ -5,8 +5,6 @@ import { isAbortError } from '#/_base/utils/abort';
 import { IAgentTaskService } from '#/agent/task/task';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentToolPolicyService } from '#/agent/toolPolicy/toolPolicy';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
-import type { QuestionAnsweredEvent, QuestionDismissedEvent } from '#/app/telemetry/events';
 import type {
   ExecutableToolContext,
   ExecutableToolResult,
@@ -51,7 +49,6 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
 
   constructor(
     @ISessionQuestionService private readonly question: ISessionQuestionService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentTaskService private readonly tasks: IAgentTaskService,
     @IAgentScopeContext private readonly scopeContext: IAgentScopeContext,
     @IAgentToolPolicyService private readonly toolPolicy: IAgentToolPolicyService,
@@ -179,19 +176,9 @@ export class AskUserQuestionTool implements IAskUserQuestionTool {
 
       const normalized = normalizeQuestionResult(result);
       if (normalized === null || Object.keys(normalized.answers).length === 0) {
-        const properties: QuestionDismissedEvent = {
-          trace_id: trace?.traceId,
-        };
-        this.telemetry.track2('question_dismissed', properties);
         return dismissedQuestionResult();
       }
 
-      const properties: QuestionAnsweredEvent = {
-        answered: Object.keys(normalized.answers).length,
-        trace_id: trace?.traceId,
-      };
-      if (normalized.method !== undefined) properties.method = normalized.method;
-      this.telemetry.track2('question_answered', properties);
       return {
         isError: false,
         output: JSON.stringify({ answers: normalized.answers }),

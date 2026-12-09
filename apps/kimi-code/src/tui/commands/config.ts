@@ -541,18 +541,6 @@ async function performModelSwitch(
     host.state.appState.availableModels[effectiveAlias],
   );
   host.setAppState({ model: effectiveAlias, thinkingEffort: effectiveEffort });
-  if (session === undefined && runtimeChanged) {
-    if (effectiveModelChanged) {
-      host.track('model_switch', { model: effectiveAlias });
-    }
-    if (effectiveEffortChanged) {
-      host.track('thinking_toggle', {
-        enabled: effectiveEffort !== 'off',
-        effort: effectiveEffort,
-        from: prevEffort,
-      });
-    }
-  }
 
   let persisted = false;
   if (persist) {
@@ -848,7 +836,6 @@ async function applyThemeChoice(host: SlashCommandHost, theme: ThemeName): Promi
     : undefined;
   await host.applyTheme(theme, resolved);
   host.refreshTerminalThemeTracking();
-  host.track('theme_switch', { theme });
   const detail = theme === 'auto' ? ` (tracking terminal; current: ${resolved})` : '';
   host.showStatus(`Theme set to "${theme}"${detail}.`);
 }
@@ -932,7 +919,6 @@ export async function applyExperimentalFeatureChanges(
       // them; only the mode machinery (enter/injection/guards) reacts live.
       host.showNotice('Tower mode takes effect after restarting Kimi Code.');
     }
-    host.track('experimental_features_apply', { changed: changes.length });
   } catch (error) {
     host.showError(`Failed to update experimental features: ${formatErrorMessage(error)}`);
   }
@@ -964,7 +950,6 @@ type UpdatePreferenceHost = {
   };
   setAppState(patch: Pick<SlashCommandHost['state']['appState'], 'upgrade'>): void;
   showStatus(msg: string, color?: string): void;
-  track: SlashCommandHost['track'];
 };
 
 export async function applyUpdatePreferenceChoice(
@@ -991,7 +976,6 @@ export async function applyUpdatePreferenceChoice(
   }
 
   host.setAppState({ upgrade });
-  host.track('upgrade_preference_changed', { auto_install: autoInstall });
   host.showStatus(`Automatic updates ${autoInstall ? 'enabled' : 'disabled'}.`);
 }
 

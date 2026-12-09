@@ -1,5 +1,4 @@
 import type { ILogService } from '#/_base/log/log';
-import type { ITelemetryService } from '#/app/telemetry/telemetry';
 import type {
   AppendLogTruncation,
   IAppendLogStore,
@@ -10,7 +9,6 @@ export interface WireJournalRepairServices {
   readonly appendLog: IAppendLogStore;
   readonly storage: IFileSystemStorageService;
   readonly log: ILogService;
-  readonly telemetry: ITelemetryService;
 }
 
 export function wireJournalBackupKey(key: string): string {
@@ -24,7 +22,7 @@ export async function repairWireJournal(
   records: readonly unknown[],
   truncation: AppendLogTruncation,
 ): Promise<'repaired' | 'failed'> {
-  const { appendLog, storage, log, telemetry } = services;
+  const { appendLog, storage, log } = services;
   let backupCreated = false;
   let outcome: 'repaired' | 'failed' = 'repaired';
   let droppedCount = 0;
@@ -54,13 +52,7 @@ export async function repairWireJournal(
     backupCreated,
     error: repairError instanceof Error ? repairError.message : undefined,
   });
-  telemetry.track2('wire_repair', {
-    kind: truncation.reason,
-    outcome,
-    dropped_count: droppedCount,
-    backup_created: backupCreated,
-  });
-  return outcome;
+    return outcome;
 }
 
 function countJournalLines(data: Uint8Array): number {

@@ -58,8 +58,6 @@ type CronToolApi = Pick<
   | 'getNextFireForTask'
   | 'computeDisplayNextFire'
   | 'handleMissed'
-  | 'emitScheduled'
-  | 'emitDeleted'
   | 'tick'
 >;
 
@@ -67,10 +65,6 @@ interface ToolHarness {
   readonly store: FakeStore;
   readonly cron: CronToolApi;
   readonly manager: IAgentLifecycleService;
-  readonly scheduled: CronTask[];
-  readonly scheduledAgentIds: (string | undefined)[];
-  readonly deleted: string[];
-  readonly deletedAgentIds: (string | undefined)[];
   setNow(value: number): void;
   setDisabled(value: boolean): void;
   advance(ms: number): void;
@@ -86,10 +80,6 @@ function createToolHarness(options: {
   const noJitter = options.noJitter ?? true;
   let disabled = options.disabled ?? false;
   const tasks = new Map<string, CronTask>();
-  const scheduled: CronTask[] = [];
-  const scheduledAgentIds: (string | undefined)[] = [];
-  const deleted: string[] = [];
-  const deletedAgentIds: (string | undefined)[] = [];
   let idCounter = 0;
 
   const store: FakeStore = {
@@ -140,14 +130,6 @@ function createToolHarness(options: {
         : jitteredNextCronRunMs(task, parsed, idealMs, undefined, noJitter);
     },
     getNextFireTime: () => null,
-    emitScheduled: (task, agentId) => {
-      scheduled.push(task);
-      scheduledAgentIds.push(agentId);
-    },
-    emitDeleted: (id, agentId) => {
-      deleted.push(id);
-      deletedAgentIds.push(agentId);
-    },
     tick: () => Promise.resolve(),
     handleMissed: () => undefined,
   };
@@ -158,10 +140,6 @@ function createToolHarness(options: {
     store,
     cron,
     manager,
-    scheduled,
-    scheduledAgentIds,
-    deleted,
-    deletedAgentIds,
     setNow(value: number) {
       now = value;
     },
@@ -231,7 +209,7 @@ function pad(value: number): string {
 }
 
 describe('CronCreateTool', () => {
-  it('schedules a recurring task and emits scheduled telemetry through the manager', async () => {
+  it('schedules a recurring task through the manager', async () => {
     const harness = createToolHarness();
     const tool = new CronCreateTool(harness.manager, scopeContext);
 
@@ -251,8 +229,6 @@ describe('CronCreateTool', () => {
       createdAt: WALL_ANCHOR,
     });
     expect(task.id).toMatch(/^[0-9a-f]{8}$/);
-    expect(harness.scheduled).toEqual([task]);
-    expect(harness.scheduledAgentIds).toEqual(['main']);
     expect(scrubCronOutput(out)).toMatchInlineSnapshot(`
       "id: <id>
       cron: */5 * * * *
@@ -479,8 +455,6 @@ describe('CronDeleteTool', () => {
 
     expect(output).toBe(`Deleted cron job ${task.id}.`);
     expect(harness.store.list()).toEqual([]);
-    expect(harness.deleted).toEqual([task.id]);
-    expect(harness.deletedAgentIds).toEqual(['main']);
   });
 
   it('reports an error for a well-formed but absent id', async () => {
@@ -490,7 +464,6 @@ describe('CronDeleteTool', () => {
     const output = assertError(await runTool<CronDeleteInput>(tool, { id: 'deadbeef' }));
 
     expect(output).toBe('No cron job with id deadbeef.');
-    expect(harness.deleted).toEqual([]);
   });
 
   it.each(['GGGGGGGG', 'deadbee', 'zzzzzzzz', ''])(
@@ -504,8 +477,7 @@ describe('CronDeleteTool', () => {
 
       expect(output).toContain('must be a ULID');
       expect(harness.store.list()).toHaveLength(1);
-      expect(harness.deleted).toEqual([]);
-    },
+      },
   );
 });
 
@@ -743,7 +715,6 @@ describe('cron tools on non-main agents', () => {
 
     expect(output).toBe('Cron tools are only supported by the main agent.');
     expect(harness.store.list()).toHaveLength(1);
-    expect(harness.deleted).toEqual([]);
   });
 
   it('CronList rejects with the main-agent-only error', async () => {

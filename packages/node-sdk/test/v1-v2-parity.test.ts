@@ -621,7 +621,6 @@ default_model = "fixture-model"
 default_permission_mode = "auto"
 plan_mode = false
 yolo = false
-telemetry = false
 merge_all_available_skills = false
 extra_skill_dirs = ["/tmp/parity-extra-skills"]
 

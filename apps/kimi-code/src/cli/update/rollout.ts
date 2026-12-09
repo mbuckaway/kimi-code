@@ -186,9 +186,9 @@ export async function appendRolloutDecisionLog(
 }
 
 /**
- * Stable per-installation id used for bucketing when telemetry has already
- * minted one. Missing ids stay ephemeral here so update preflight never
- * creates the telemetry device_id before telemetry can emit first_launch.
+ * Stable per-installation id used for rollout bucketing. Missing ids stay
+ * ephemeral here so the update preflight never creates a device id as a side
+ * effect of a version check.
  */
 export function resolveUpdateDeviceId(): string {
   return readKimiDeviceId(resolveKimiHome()) ?? randomUUID();

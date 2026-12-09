@@ -284,18 +284,10 @@ export class BackgroundManager {
 
   private emitTaskStarted(info: BackgroundTaskInfo): void {
     this.agent.emitEvent({ type: 'background.task.started', info });
-    this.agent.telemetry.track('background_task_created', {
-      kind: info.kind === 'process' ? 'bash' : info.kind,
-    });
   }
 
   private emitTaskTerminated(info: BackgroundTaskInfo): void {
     this.agent.emitEvent({ type: 'background.task.terminated', info });
-    this.agent.telemetry.track('background_task_completed', {
-      kind: info.kind,
-      duration_ms: info.endedAt !== null ? info.endedAt - info.startedAt : null,
-      status: info.status,
-    });
   }
 
   private assertCanRegister(startedInBackground: boolean): void {

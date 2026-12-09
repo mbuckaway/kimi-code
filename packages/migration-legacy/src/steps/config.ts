@@ -389,7 +389,7 @@ export async function migrateConfigStep(input: ConfigStepInput): Promise<ConfigS
   if (keptHooks.length > 0) migratedTop['hooks'] = keptHooks;
 
   // 4b) Drop any supported top-level key whose VALUE kimi-code's config
-  //     schema rejects (e.g. `telemetry = "false"`, `extra_skill_dirs = "/tmp"`).
+  //     schema rejects (e.g. `extra_skill_dirs = "/tmp"`).
   //     Providers/models are already validated per-entry above, so schema
   //     failures here can only come from plain top-level keys.
   for (;;) {

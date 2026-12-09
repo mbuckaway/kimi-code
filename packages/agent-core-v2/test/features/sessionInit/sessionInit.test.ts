@@ -6,7 +6,6 @@ import { TestInstantiationService } from '#/_base/di/test';
 import { UserCancellationError } from '#/_base/utils/abort';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { IEventBus } from '#/app/event/eventBus';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import { IHostFileSystem, type HostFileStat } from '#/os/interface/hostFileSystem';
 import { IAgentPermissionModeService } from '#/agent/permissionMode/permissionMode';
@@ -72,7 +71,6 @@ describe('SessionInitService', () => {
     run = lifecycle.run;
 
     const eventBus = { publish: vi.fn((event: unknown) => events.push(event)) };
-    const telemetry = { track: vi.fn(), track2: vi.fn() };
     const profile = {
       data: () => ({ modelAlias: 'mock-model', thinkingLevel: 'off' }),
     };
@@ -99,7 +97,6 @@ describe('SessionInitService', () => {
             };
           }
           if (id === IEventBus) return eventBus;
-          if (id === ITelemetryService) return telemetry;
           return undefined;
         },
       },

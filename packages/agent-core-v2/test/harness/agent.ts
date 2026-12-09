@@ -171,7 +171,6 @@ import {
   AgentSwarmService,
   ISessionTokenCountingService,
   IAppStateService,
-  ITelemetryService,
   IHostTerminalService,
   IAgentToolRegistryService,
   IAgentToolActivationService,
@@ -445,7 +444,6 @@ export type TestAgentContext = AgentTestContext;
 
 export interface TestAgentOptions {
   readonly generate?: GenerateFn | undefined;
-  readonly telemetry?: ITelemetryService | undefined;
   readonly persistence?: WireRecordPersistence | undefined;
   readonly hookEngine?:
   | Pick<IExternalHooksRunnerService, 'trigger' | 'triggerBlock' | 'fireAndForgetTrigger'>
@@ -678,10 +676,6 @@ export function logServices(logger: Logger): TestAgentServiceOverride {
 
 export function llmGenerateServices(generate: GenerateFn): TestAgentServiceOverride {
   return appService(IProtocolAdapterRegistry, createGenerateBackedProtocolRegistry(generate));
-}
-
-export function telemetryServices(telemetry: ITelemetryService): TestAgentServiceOverride {
-  return appService(ITelemetryService, telemetry);
 }
 
 export function questionServices(service: ISessionQuestionService): TestAgentServiceOverride {
@@ -1176,9 +1170,6 @@ export class AgentTestContext {
             new SyncDescriptor(ConfigBackedModelCatalog, [{}]),
           );
           reg.defineDescriptor(IGoalDeadlineScheduler, new SyncDescriptor(GoalDeadlineSchedulerService));
-          if (options.telemetry !== undefined) {
-            reg.defineInstance(ITelemetryService, options.telemetry);
-          }
           if (options.hookEngine !== undefined) {
             reg.defineInstance(
               IExternalHooksRunnerService,
@@ -1232,9 +1223,6 @@ export class AgentTestContext {
 
     const bootstrap = this.root.accessor.get(IBootstrapService);
     const workspaceId = 'test-workspace';
-    const agentTelemetry = this.root.accessor
-      .get(ITelemetryService)
-      .withContext({ agent_id: agentId });
     const sessionScope = `${bootstrap.scope('sessions')}/${workspaceId}/${sessionId}`;
     this.session = this.root.createChild(LifecycleScope.Session, sessionId, {
       seeds: collectScopeSeed(
@@ -1384,9 +1372,7 @@ export class AgentTestContext {
               agentStateService.contributeState(key);
             }
             reg.defineInstance(IAgentStateService, agentStateService);
-            reg.defineInstance(IAgentScopeContext, agentScopeContext);
-            reg.defineInstance(ITelemetryService, agentTelemetry);
-          },
+            reg.defineInstance(IAgentScopeContext, agentScopeContext);          },
         ],
         this.serviceOverrides,
         'agent',

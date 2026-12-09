@@ -23,7 +23,6 @@ import { IAgentToolPolicyService } from '#/agent/toolPolicy/toolPolicy';
 import { IEventBus, ISessionEventBus } from '#/app/event/eventBus';
 import { IEventService } from '#/app/event/event';
 import { EventBusService } from '#/app/event/eventBusService';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { ErrorCodes, Error2 } from '#/errors';
 import { createHooks } from '#/hooks';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
@@ -107,9 +106,7 @@ function harness(loopOptions: StubLoopOptions = { pendingTurnResult: true }) {
       reg.defineInstance(IAgentFullCompactionService, fullCompaction);
       reg.define(IEventBus, EventBusService);
       reg.defineInstance(IAgentLifecycleService, lifecycleWithReminder(reminder));
-      reg.define(IAgentPromptService, AgentPromptService);
-      reg.definePartialInstance(ITelemetryService, { track: () => {}, track2: () => {} });
-      reg.definePartialInstance(ISessionMetadata, {
+      reg.define(IAgentPromptService, AgentPromptService);      reg.definePartialInstance(ISessionMetadata, {
         read: async () => ({ id: 'test-session', createdAt: 0, updatedAt: 0, archived: false }),
         update: async () => {},
       });

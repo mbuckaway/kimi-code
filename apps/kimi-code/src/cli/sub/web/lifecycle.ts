@@ -15,8 +15,6 @@
  * open while the work never settles, so only a deadline ends the run.
  */
 
-import { flushTelemetrySync } from '@moonshot-ai/kimi-telemetry';
-
 import { signalExitCode } from '#/cli/signals';
 import { WEB_SHUTDOWN_FORCE_EXIT_MS } from '#/constant/app';
 
@@ -99,7 +97,6 @@ export function installServerSignalHandlers(deps: ServerSignalDeps): () => void 
 
   function forceExit(code: number): void {
     deps.stderr.write(`Force-exiting after ${WEB_SHUTDOWN_FORCE_EXIT_MS}ms\n`);
-    flushTelemetrySync();
     deps.proc.exit(code);
   }
 

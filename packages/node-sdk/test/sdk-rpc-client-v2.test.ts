@@ -2,7 +2,7 @@
  * Scenario: v2 wiring — the harness talks to the in-process agent-core-v2
  * engine (klient memory transport) instead of the v1 KimiCore RPC pair.
  * Responsibilities: v2-client behaviors the v1↔v2 parity gate does not
- * compare (engine telemetry forwarding, host request headers, the Windows
+ * compare (host request headers, the Windows
  * Git Bash probe, workspace trust, the config write cascade, deleteSession,
  * foldAgentWireReplay).
  * Wiring: real v2 engine bootstrapped on a temp KIMI_CODE_HOME; remote provider calls are stubbed.
@@ -56,7 +56,6 @@ import { McpOAuthService } from '../../agent-core/src/mcp/oauth/service';
 import { McpOAuthService as McpOAuthServiceV2 } from '@moonshot-ai/agent-core-v2/mcpCore/oauth/service';
 
 import { TEST_IDENTITY } from './test-identity';
-import { recordingTelemetry, type TelemetryRecord } from './telemetry';
 
 const hostEnvProbe = vi.hoisted(() => ({ failWithMissingShell: false }));
 
@@ -1271,51 +1270,6 @@ describe('foldAgentWireReplay', () => {
     );
     const folded = await foldAgentWireReplay(truncatedTail);
     expect(folded.replay).toEqual([{ type: 'permission_updated', mode: 'auto', time: 2 }]);
-  });
-});
-
-describe('SDKRpcClientV2 engine telemetry', () => {
-  it('forwards engine-side events to the host-supplied telemetry client', async () => {
-    const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-'));
-    tempDirs.push(homeDir);
-    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-work-'));
-    tempDirs.push(workDir);
-    const records: TelemetryRecord[] = [];
-    const harness = createKimiHarnessV2({
-      homeDir,
-      identity: TEST_IDENTITY,
-      telemetry: recordingTelemetry(records),
-    });
-    try {
-      const session = await harness.createSession({ workDir });
-      await session.setPermission('yolo');
-      expect(records.some((record) => record.event === 'yolo_toggle')).toBe(true);
-      await session.close();
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('honors telemetry = false for engine-side events', async () => {
-    const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-off-'));
-    tempDirs.push(homeDir);
-    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-off-work-'));
-    tempDirs.push(workDir);
-    await writeFile(join(homeDir, 'config.toml'), 'telemetry = false\n', 'utf-8');
-    const records: TelemetryRecord[] = [];
-    const harness = createKimiHarnessV2({
-      homeDir,
-      identity: TEST_IDENTITY,
-      telemetry: recordingTelemetry(records),
-    });
-    try {
-      const session = await harness.createSession({ workDir });
-      await session.setPermission('yolo');
-      expect(records.some((record) => record.event === 'yolo_toggle')).toBe(false);
-      await session.close();
-    } finally {
-      await harness.close();
-    }
   });
 });
 

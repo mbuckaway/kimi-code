@@ -36,10 +36,8 @@ import {
 } from '#/kosong/contract/errors';
 import { createUserMessage, type Message } from '#/kosong/contract/message';
 import type { Tool } from '#/kosong/contract/tool';
-import { inputTotal, type TokenUsage } from '#/kosong/contract/usage';
+import { type TokenUsage } from '#/kosong/contract/usage';
 import { IEventBus } from '#/app/event/eventBus';
-import type { CompactionFailedEvent, CompactionFinishedEvent } from '#/app/telemetry/events';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { ErrorCodes, Error2, isCodedError, isError2, toKimiErrorPayload, unwrapErrorCause } from "#/errors";
 import { AgentErrorEvent } from '#/agent/mcp/mcpEvents';
 import { IEventDispatcher } from '#/state/eventDispatcher';
@@ -79,11 +77,6 @@ const EMPTY_TOOL_PARAMETERS: Record<string, unknown> = {
   type: 'object',
   properties: {},
 };
-
-type CompactionTelemetryProperties = Pick<
-  CompactionFinishedEvent,
-  'input_tokens' | 'output_tokens' | 'input_cache_read' | 'input_cache_creation'
->;
 
 interface ActiveCompaction extends FullCompactionTask {
   readonly originTurnId?: number;
@@ -148,7 +141,6 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
     @IAgentToolSelectService private readonly toolSelect: IAgentToolSelectService,
     @IAgentLifecycleService manager: IAgentLifecycleService,
     @IAgentScopeContext private readonly agent: IAgentScopeContext,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
     @IEventBus private readonly eventBus: IEventBus,
     @IAgentLoopService private readonly loopService: IAgentLoopService,
@@ -243,12 +235,6 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
 
   cancel(): void {
     const active = this._compacting;
-    if (active !== null) {
-      this.telemetry.track2('cancel', {
-        from: 'compacting',
-        trace_id: active.traceId,
-      });
-    }
     active?.abortController.abort();
   }
 
@@ -761,36 +747,9 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
         droppedCount: droppedCount === 0 ? undefined : droppedCount,
       });
 
-      const properties: CompactionFinishedEvent = {
-        turn_id: active.originTurnId,
-        source: data.source,
-        tokens_before: result.tokensBefore,
-        tokens_after: result.tokensAfter,
-        duration_ms: Date.now() - startedAt,
-        compacted_count: result.compactedCount,
-        dropped_count: result.droppedCount,
-        retry_count: retryCount,
-        round: 1,
-        thinking_effort: thinkingEffort,
-        trace_id: attempt.traceId,
-        ...usageTelemetry(attempt.usage),
-      };
-      this.telemetry.track2('compaction_finished', properties);
       return result;
     } catch (error) {
       if (isAbortError(error)) throw error;
-      const properties: CompactionFailedEvent = {
-        turn_id: active.originTurnId,
-        source: data.source,
-        tokens_before: tokensBefore,
-        duration_ms: Date.now() - startedAt,
-        round: 1,
-        retry_count: retryCount,
-        thinking_effort: thinkingEffort,
-        error_type: error instanceof Error ? error.name : 'Unknown',
-        trace_id: findAPIStatusError(error)?.traceId ?? active.traceId,
-      };
-      this.telemetry.track2('compaction_failed', properties);
       if (
         isError2(error) &&
         (error.code === ErrorCodes.AUTH_LOGIN_REQUIRED ||
@@ -900,16 +859,6 @@ function dropLeadingToolResults<T extends { readonly role: string }>(messages: r
     start += 1;
   }
   return messages.slice(start);
-}
-
-function usageTelemetry(usage: TokenUsage | null): CompactionTelemetryProperties {
-  if (usage === null) return {};
-  return {
-    input_tokens: inputTotal(usage),
-    output_tokens: usage.output,
-    input_cache_read: usage.inputCacheRead,
-    input_cache_creation: usage.inputCacheCreation,
-  };
 }
 
 function compactionCancelledReason(active: ActiveCompaction | null): Error {

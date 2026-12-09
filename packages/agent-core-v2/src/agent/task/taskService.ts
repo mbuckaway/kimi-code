@@ -45,7 +45,6 @@ import { IConfigService } from '#/app/config/config';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import { IFileSystemStorageService } from '#/persistence/interface/storage';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import {
   IAgentTaskService,
   type AgentTaskCapacity,
@@ -232,7 +231,6 @@ export class AgentTaskService extends Disposable implements IAgentTaskService {
   private notificationRestoreQueue: Promise<void> = Promise.resolve();
 
   constructor(
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentContextMemoryService private readonly context: IAgentContextMemoryService,
     @IConfigService private readonly config: IConfigService,
     @IAtomicDocumentStore atomicDocs: IAtomicDocumentStore,
@@ -1087,23 +1085,13 @@ export class AgentTaskService extends Disposable implements IAgentTaskService {
     void this.dispatcher.dispatch(
       new TaskStarted({ agentId: this.scopeContext.agentId, info }),
     );
-    this.telemetry.track2('background_task_created', {
-      task_id: info.taskId,
-      kind: info.kind === 'process' ? 'bash' : info.kind,
-    });
-  }
+      }
 
   private recordTaskTerminated(info: AgentTaskInfo, outputTail?: string): void {
     void this.dispatcher.dispatch(
       new TaskTerminated({ agentId: this.scopeContext.agentId, info, outputTail }),
     );
-    this.telemetry.track2('background_task_completed', {
-      task_id: info.taskId,
-      kind: info.kind,
-      duration_ms: info.endedAt !== null ? info.endedAt - info.startedAt : null,
-      status: info.status,
-    });
-  }
+      }
 
   private async notifyAgentTask(info: AgentTaskInfo): Promise<void> {
     const context = await this.buildAgentTaskNotificationContext(info);

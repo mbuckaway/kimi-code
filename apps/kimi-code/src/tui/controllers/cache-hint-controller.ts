@@ -42,7 +42,6 @@ export interface CacheHintHost {
   readonly harness: KimiHarness;
   readonly session: Session | undefined;
   readonly state: TUIState;
-  track(event: string, props?: Record<string, unknown>): void;
   setAppState(patch: Partial<AppState>): void;
   mountEditorReplacement(panel: Component & Focusable): void;
   restoreEditor(): void;
@@ -139,22 +138,6 @@ export class CacheHintController {
     const currRead = usage.inputCacheRead;
     if (currRead >= prevRead * CACHE_BREAK_DROP_RATIO) return;
     if (prevRead - currRead <= CACHE_BREAK_MIN_DROP_TOKENS) return;
-    this.host.track('cache_break_detected', {
-      prev_model: prev.model,
-      curr_model: model,
-      prev_effort: prev.effort,
-      curr_effort: effort,
-      prev_input_cache_read: prevRead,
-      curr_input_cache_read: currRead,
-      prev_input_other: prev.usage.inputOther,
-      curr_input_other: usage.inputOther,
-      prev_output: prev.usage.output,
-      curr_output: usage.output,
-      prev_input_cache_creation: prev.usage.inputCacheCreation,
-      curr_input_cache_creation: usage.inputCacheCreation,
-      cache_read_drop_ratio: (prevRead - currRead) / prevRead,
-      interval_ms: now - prev.time,
-    });
   }
 
   /** Compaction legitimately shrinks the cached prefix — reset the baseline.
@@ -243,7 +226,7 @@ export class CacheHintController {
     // The resume dialog also covers this idle cycle: the first submit right
     // after it must not be intercepted again.
     this.idlePrompted = true;
-    await this.showDialog('resume', decision, undefined);
+    await this.showDialog(decision, undefined);
   }
 
   /**
@@ -289,7 +272,7 @@ export class CacheHintController {
       if (decision.kind === 'skip') return false;
       this.idlePrompted = true;
       // Mounts synchronously inside; the action resolution runs async.
-      void this.showDialog('idle', decision, stash);
+      void this.showDialog(decision, stash);
       return true;
     }
     // Config cache cold: fetch at trigger time. Submits arriving while the
@@ -349,7 +332,7 @@ export class CacheHintController {
       });
       if (decision.kind === 'hint') {
         this.idlePrompted = true;
-        await this.showDialog('idle', decision, stash);
+        await this.showDialog(decision, stash);
         return;
       }
     }
@@ -421,17 +404,10 @@ export class CacheHintController {
   }
 
   private async showDialog(
-    scene: 'resume' | 'idle',
     decision: HintDecision,
     stashed: StashedSubmit | undefined,
   ): Promise<void> {
     const { host } = this;
-    host.track('cache_hint_shown', {
-      scene,
-      model: host.state.appState.model,
-      idle_seconds: decision.idleSeconds,
-      total_tokens: decision.totalTokens,
-    });
     const action = await new Promise<CacheHintAction | 'dismiss'>((resolve) => {
       host.state.activeDialog = 'cache-hint';
       host.mountEditorReplacement(
@@ -449,7 +425,6 @@ export class CacheHintController {
     });
     host.state.activeDialog = null;
     host.restoreEditor();
-    host.track('cache_hint_action', { action, scene });
     await this.runAction(action, stashed);
   }
 

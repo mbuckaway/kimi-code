@@ -231,8 +231,6 @@ function makeHarness(initialSession: Session) {
     forkSession: vi.fn(async () => initialSession),
     listSessions: vi.fn(async () => []),
     close: vi.fn(async () => {}),
-    track: vi.fn(),
-    setTelemetryContext: vi.fn(),
     getExperimentalFeatures: vi.fn(async () => []),
     get interactiveAgentId() {
       return interactiveAgentScope.getStore() ?? 'main';

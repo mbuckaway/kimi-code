@@ -23,7 +23,6 @@ import {
 import { composePluginSections, PLUGIN_SECTIONS_MAX_BYTES } from '../profile/plugin-sections';
 import type { ModelProvider } from '../session/provider-manager';
 import type { SessionSubagentHost } from '../session/subagent-host';
-import { noopTelemetryClient, type TelemetryClient } from '../telemetry';
 import type { PromisableMethods } from '../utils/types';
 import { BackgroundManager, BackgroundTaskPersistence } from './background';
 import {
@@ -102,7 +101,6 @@ export interface AgentOptions {
   readonly hookEngine?: HookEngine;
   readonly permission?: PermissionManagerOptions | undefined;
   readonly log?: Logger;
-  readonly telemetry?: TelemetryClient | undefined;
   readonly pluginSessionStarts?: readonly EnabledPluginSessionStart[];
   readonly pluginCommands?: readonly PluginCommandDef[];
   readonly pluginSystemPrompts?: readonly EnabledPluginSystemPrompt[];
@@ -151,7 +149,6 @@ export class Agent {
   readonly mcp?: McpConnectionManager;
   readonly hooks?: HookEngine;
   readonly log: Logger;
-  readonly telemetry: TelemetryClient;
   readonly experimentalFlags: ExperimentalFlagResolver;
   readonly imageLimits: ImageLimits;
 
@@ -223,7 +220,6 @@ export class Agent {
     this.mcp = options.mcp;
     this.hooks = options.hookEngine;
     this.log = options.log ?? log;
-    this.telemetry = options.telemetry ?? noopTelemetryClient;
     this.experimentalFlags = options.experimentalFlags ?? new FlagResolver();
     this.imageLimits = options.imageLimits ?? new ImageLimits();
     this.additionalDirs = normalizeAdditionalDirs(options.additionalDirs ?? []);
@@ -573,46 +569,19 @@ export class Agent {
       runShellCommand: (payload) => this.tools.runShellCommand(payload.command, payload.commandId),
       cancelShellCommand: (payload) => this.tools.cancelShellCommand(payload.commandId),
       steer: (payload) => {
-        this.telemetry.track('input_steer', { parts: payload.input.length });
         this.turn.steer(payload.input);
       },
       cancel: (payload) => {
-        if (this.turn.hasActiveTurn) {
-          this.telemetry.track('cancel', {
-            from: 'streaming',
-            trace_id: this.turn.activeRequestTraceId(),
-          });
-        }
         this.turn.cancel(payload.turnId);
       },
       undoHistory: (payload) => {
         this.context.undo(payload.count);
-        this.telemetry.track('conversation_undo', { count: payload.count });
       },
       setThinking: (payload) => {
-        const previousEffort = this.config.thinkingEffort;
         this.config.setThinkingEffort(payload.effort);
-        const effort = this.config.thinkingEffort;
-        if (effort !== previousEffort) {
-          this.telemetry.track('thinking_toggle', {
-            enabled: effort !== 'off',
-            effort,
-            from: previousEffort,
-          });
-        }
       },
       setPermission: (payload) => {
-        const wasYolo = this.permission.mode === 'yolo';
-        const wasAuto = this.permission.mode === 'auto';
         this.permission.setMode(payload.mode);
-        const enabled = this.permission.mode === 'yolo';
-        if (enabled !== wasYolo) {
-          this.telemetry.track('yolo_toggle', { enabled });
-        }
-        const afkEnabled = this.permission.mode === 'auto';
-        if (afkEnabled !== wasAuto) {
-          this.telemetry.track('afk_toggle', { enabled: afkEnabled });
-        }
       },
       setModel: (payload) => {
         // Validate the alias resolves before recording it so resume / runtime
@@ -621,7 +590,6 @@ export class Agent {
         const resolved = this.modelProvider?.resolveProviderConfig(payload.model);
         if (this.config.modelAlias !== payload.model) {
           this.config.update({ modelAlias: payload.model });
-          this.telemetry.track('model_switch', { model: payload.model });
         }
         return {
           model: payload.model,
@@ -660,12 +628,6 @@ export class Agent {
         this.fullCompaction.begin({ source: 'manual', instruction: payload.instruction });
       },
       cancelCompaction: () => {
-        if (this.fullCompaction.isCompacting) {
-          this.telemetry.track('cancel', {
-            from: 'compacting',
-            trace_id: this.fullCompaction.lastTraceId,
-          });
-        }
         this.fullCompaction.cancel();
       },
       registerTool: (payload) => {

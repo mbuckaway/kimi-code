@@ -81,9 +81,7 @@ import { encodeWorkDirKey } from '#/_base/utils/workdir-slug';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { ISessionEphemeralMcpServers } from '#/session/mcp/ephemeralMcpServers';
 import { ISessionMcpHandle } from '#/session/mcp/sessionMcpHandle';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { Error2, ErrorCodes } from '#/errors';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubFlag } from '../../app/flag/stubs';
 import { stubLog } from '../../_base/log/stubs';
 
@@ -610,12 +608,10 @@ class RecordingSessionExternalHooksService
 
 describe('SessionLifecycleService', () => {
   let host: ScopedTestHost | undefined;
-  let telemetryRecords: TelemetryRecord[];
   let tmpRoots: string[];
 
   beforeEach(() => {
     recordedSessionHookEvents = [];
-    telemetryRecords = [];
     tmpRoots = [];
     _clearScopedRegistryForTests();
     registerScopedService(
@@ -679,7 +675,6 @@ describe('SessionLifecycleService', () => {
         watch: () => ({ onDidChange: Event.None, dispose: () => {} }),
       } as unknown as IHostFsWatchService),
       stubPair(ILogService, stubLog()),
-      stubPair(ITelemetryService, recordingTelemetry(telemetryRecords)),
       ...extra,
     ]);
 
@@ -708,7 +703,6 @@ describe('SessionLifecycleService', () => {
       host.app.accessor.get(ILogService),
       host.app.accessor.get(IHostFileSystem),
       host.app.accessor.get(IEventService),
-      host.app.accessor.get(ITelemetryService),
       host.app.accessor.get(IWorkspaceAgentProfileLoader),
       host.app.accessor.get(IExtraAgentProfileLoader),
       host.app.accessor.get(IExplicitAgentProfileLoader),
@@ -1379,87 +1373,6 @@ describe('SessionLifecycleService', () => {
     });
     const h = await svc.create({ sessionId: 's1', workDir: '/tmp/proj' });
     expect(captured).toMatchObject({ sessionId: 's1', handle: h, source: 'startup' });
-  });
-
-  it('emits session_started with resumed: false and the bound session id on create', async () => {
-    const svc = await build();
-    await svc.create({ sessionId: 's1', workDir: '/tmp/proj' });
-    expect(telemetryRecords).toContainEqual({
-      event: 'session_started',
-      properties: { sessionId: 's1', resumed: false },
-    });
-  });
-
-  it('keeps telemetry session context isolated when multiple sessions emit interleaved events', async () => {
-    const svc = await build();
-    const first = await svc.create({ sessionId: 'first', workDir: '/tmp/proj' });
-    const second = await svc.create({ sessionId: 'second', workDir: '/tmp/proj' });
-    telemetryRecords.length = 0;
-
-    first.accessor.get(ITelemetryService).track('test_event', { marker: 'first-before' });
-    second.accessor.get(ITelemetryService).track('test_event', { marker: 'second' });
-    first.accessor.get(ITelemetryService).track('test_event', { marker: 'first-after' });
-
-    expect(telemetryRecords).toEqual([
-      {
-        event: 'test_event',
-        properties: { sessionId: 'first', marker: 'first-before' },
-      },
-      {
-        event: 'test_event',
-        properties: { sessionId: 'second', marker: 'second' },
-      },
-      {
-        event: 'test_event',
-        properties: { sessionId: 'first', marker: 'first-after' },
-      },
-    ]);
-  });
-
-  it('emits session_started with resumed: true and the bound session id on resume', async () => {
-    const workDir = '/tmp/proj';
-    const svc = await build([
-      stubPair(IWorkspaceService, persistentWorkspaceStub()),
-      stubPair(ISessionIndex, sessionIndexWithSummary('s1', workDir)),
-      stubPair(IAgentLifecycleService, agentLifecycleWithMainStub()),
-    ]);
-
-    await svc.resume('s1');
-
-    expect(telemetryRecords).toContainEqual({
-      event: 'session_started',
-      properties: { sessionId: 's1', resumed: true },
-    });
-  });
-
-  it('emits session_load_failed with the bound session id and the error code when resume fails, then rethrows', async () => {
-    const svc = await build([
-      stubPair(ISessionIndex, {
-        ...sessionIndexStub(),
-        get: () => Promise.reject(new Error2(ErrorCodes.SESSION_NOT_FOUND, 'index read failed')),
-      }),
-    ]);
-
-    await expect(svc.resume('s1')).rejects.toMatchObject({ code: ErrorCodes.SESSION_NOT_FOUND });
-    expect(telemetryRecords).toContainEqual({
-      event: 'session_load_failed',
-      properties: { sessionId: 's1', reason: ErrorCodes.SESSION_NOT_FOUND },
-    });
-  });
-
-  it('emits session_load_failed with the bound session id and the error name for plain errors', async () => {
-    const svc = await build([
-      stubPair(ISessionIndex, {
-        ...sessionIndexStub(),
-        get: () => Promise.reject(new TypeError('bad index')),
-      }),
-    ]);
-
-    await expect(svc.resume('s1')).rejects.toBeInstanceOf(TypeError);
-    expect(telemetryRecords).toContainEqual({
-      event: 'session_load_failed',
-      properties: { sessionId: 's1', reason: 'TypeError' },
-    });
   });
 
   it('runs constructor-registered session lifecycle hooks before returning create and close', async () => {

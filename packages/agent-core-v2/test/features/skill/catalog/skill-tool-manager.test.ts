@@ -15,11 +15,9 @@ import {
   InMemoryWireRecordPersistence,
   createTestAgent,
   skillServices,
-  telemetryServices,
   wireRecordPersistenceServices,
   type TestAgentContext,
 } from '../../../harness';
-import { recordingTelemetry } from '../../../app/telemetry/stubs';
 import { stubSkill } from './stubs';
 
 function makeSkill(name: string, metadata: SkillDefinition['metadata'] = {}): SkillDefinition {
@@ -279,16 +277,12 @@ describe('ToolManager SkillTool restore behavior', () => {
   let context: IAgentContextMemoryService;
   let skills: InMemorySkillCatalog;
   let emit: ReturnType<typeof vi.spyOn>;
-  let track: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     skills = new InMemorySkillCatalog();
     skills.register(makeSkill('review'));
-    const telemetry = recordingTelemetry([]);
-    track = vi.spyOn(telemetry, 'track2');
     ctx = createTestAgent(
       skillServices(skills),
-      telemetryServices(telemetry),
     );
     context = ctx.get(IAgentContextMemoryService);
     const events = ctx.get(IEventBus);
@@ -331,7 +325,6 @@ describe('ToolManager SkillTool restore behavior', () => {
     expect(ctx.allEvents).not.toContainEqual(
       expect.objectContaining({ type: '[rpc]', event: 'skill.activated' }),
     );
-    expect(track).not.toHaveBeenCalledWith('skill_invoked', expect.anything());
     expect(context.get()).toMatchObject([message]);
   });
 });

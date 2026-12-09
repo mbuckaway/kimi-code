@@ -389,7 +389,6 @@ describe('EditorKeyboardController Shift-Tab plan toggle', () => {
       setHistoryFilter: vi.fn() as unknown as (...args: never[]) => unknown,
     };
     const handlePlanToggle = vi.fn();
-    const track = vi.fn();
     const showError = vi.fn();
     const ensureSession = vi.fn(async (): Promise<{ id: string } | undefined> => ({ id: 'ses-lazy' }));
     const host = {
@@ -404,14 +403,13 @@ describe('EditorKeyboardController Shift-Tab plan toggle', () => {
       engineV2: options.engineV2 ?? false,
       ensureSession,
       handlePlanToggle,
-      track,
       showError,
       btwPanelController: { cancelRunning: vi.fn(), closeOrCancel: vi.fn() },
     } as unknown as EditorKeyboardHost;
 
     new EditorKeyboardController(host, undefined as unknown as ImageAttachmentStore).install();
     const onShiftTab = editor['onShiftTab'] as unknown as () => void;
-    return { onShiftTab, handlePlanToggle, track, showError, ensureSession };
+    return { onShiftTab, handlePlanToggle, showError, ensureSession };
   }
 
   it('toggles plan mode directly with an active session', () => {
@@ -435,7 +433,7 @@ describe('EditorKeyboardController Shift-Tab plan toggle', () => {
   });
 
   it('lazy-creates the session before toggling on v2 when session-less', async () => {
-    const { onShiftTab, ensureSession, handlePlanToggle, track } = createShiftTabHarness({
+    const { onShiftTab, ensureSession, handlePlanToggle } = createShiftTabHarness({
       sessionless: true,
       engineV2: true,
     });
@@ -447,7 +445,6 @@ describe('EditorKeyboardController Shift-Tab plan toggle', () => {
       expect(handlePlanToggle).toHaveBeenCalledWith(true);
     });
     expect(ensureSession).toHaveBeenCalledOnce();
-    expect(track).toHaveBeenCalledWith('shortcut_plan_toggle', { enabled: true });
   });
 
   it('does not toggle when the lazy creation fails on v2', async () => {
@@ -505,7 +502,6 @@ describe('EditorKeyboardController Ctrl-S steering', () => {
       updateQueueDisplay,
       validateMediaCapabilities: vi.fn(() => true),
       showError: vi.fn(),
-      track: vi.fn(),
       btwPanelController: {
         cancelRunning: vi.fn(() => false),
         closeOrCancel: vi.fn(() => false),

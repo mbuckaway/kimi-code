@@ -16,7 +16,7 @@ The CLI is a TypeScript monorepo (see [`architecture.md`](./architecture.md#2-mo
 | Storage | `packages/minidb` | Embedded KV with WAL/snapshot + full-text search index |
 | Skills/plugins/MCP | `agent-core-v2/src/app/skillCatalog/`, `src/app/plugin/`, `src/mcpCore/` | Skill discovery, marketplace plugins, MCP clients |
 | Transcript layer | `packages/transcript` | Idempotent event store + view registry (used by server + web) |
-| OAuth/telemetry | `packages/oauth`, `packages/telemetry` | Kimi platform OAuth, event telemetry |
+| OAuth | `packages/oauth` | Kimi platform OAuth |
 | Packaging | SEA + `postject` + Nix flake | Single-executable Node binary, code signing |
 
 Native/foreign dependencies that constrain a port (verified in `apps/kimi-code/package.json` and source): `node-pty` (PTY terminals), `fsevents` (macOS FS watch), `@mariozechner/clipboard`, `@jsquash/webp` (WASM image decode), and the `rg` binary invoked as a subprocess (`agent-core-v2/src/workspace/workspaceFs/internal/runRg.ts`).
@@ -37,7 +37,7 @@ Difficulty is relative to a team that already knows both codebases: **Low** = we
 | MCP client | `rmcp` — the official Rust SDK for MCP (modelcontextprotocol/rust-sdk) | **Low–Medium** | Mature crate; stdio/HTTP/SSE transports, OAuth. |
 | PTY | `portable-pty` (cross-platform PTY crate) | **Low** | Direct `node-pty` analog. |
 | Transcript layer | Reimplement idempotent op store | **Medium** | Pure logic, but the op-batch contract is subtle and is the contract the web UI depends on. |
-| OAuth/telemetry | `oauth2` crate + custom event client | **Low** | Well-trodden. |
+| OAuth | `oauth2` crate | **Low** | Well-trodden. |
 | Packaging | `cargo` + platform installers (e.g. `cargo-dist`) | **Medium** | SEA/`postject` is Node-specific; a Rust port replaces it entirely (one static binary per platform, smaller, no Node runtime). Gains: startup time, memory, single-binary distribution. |
 | Web bundle | **unchanged** (Vue SPA) | n/a | The `dist-web` bundle is static assets; the Rust server serves it the same way kap-server does (`/` + SPA fallback). |
 

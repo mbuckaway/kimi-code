@@ -310,8 +310,6 @@ function makeHarness(session = makeSession(), overrides: Record<string, unknown>
     })),
     deleteFile: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
-    track: vi.fn(),
-    setTelemetryContext: vi.fn(),
     get interactiveAgentId() {
       return interactiveAgentScope.getStore() ?? 'main';
     },
@@ -524,23 +522,6 @@ afterEach(async () => {
 });
 
 describe('KimiTUI message flow', () => {
-  it('tracks editor shortcut and paste hooks', async () => {
-    const { driver, harness } = await makeDriver();
-    harness.track.mockClear();
-
-    driver.state.editor.handleInput('\u001F');
-    delete process.env['VISUAL'];
-    delete process.env['EDITOR'];
-    driver.state.editor.onOpenExternalEditor?.();
-    driver.state.editor.onToggleToolExpand?.();
-    driver.state.editor.onTextPaste?.();
-
-    expect(harness.track).toHaveBeenCalledWith('undo', undefined);
-    expect(harness.track).toHaveBeenCalledWith('shortcut_editor', undefined);
-    expect(harness.track).toHaveBeenCalledWith('shortcut_expand', undefined);
-    expect(harness.track).toHaveBeenCalledWith('shortcut_paste', { kind: 'text' });
-  });
-
   it('lazily creates the session on the first message (v2 engine)', async () => {
     const session = makeSession({ id: 'ses-lazy' });
     const startupInput: KimiTUIStartupInput = {
@@ -2243,33 +2224,27 @@ describe('KimiTUI message flow', () => {
     expect(session.listMcpServers).not.toHaveBeenCalled();
   });
 
-  it('tracks /clear as the clear alias for /new', async () => {
+  it('dispatches /clear as the alias for /new', async () => {
     const { driver, harness } = await makeDriver(makeSession({ id: 'ses-1' }));
     const nextSession = makeSession({ id: 'ses-2' });
     harness.createSession.mockResolvedValueOnce(nextSession);
-    harness.track.mockClear();
 
     driver.handleUserInput('/clear');
 
     await vi.waitFor(() => {
       expect(driver.getCurrentSessionId()).toBe('ses-2');
     });
-    expect(harness.track).toHaveBeenCalledWith('input_command', { command: 'new' });
-    expect(harness.track).toHaveBeenCalledWith('clear', undefined);
   });
 
-  it('tracks theme changes from slash commands', async () => {
+  it('applies theme changes from slash commands', async () => {
     process.env['KIMI_CODE_HOME'] = await makeTempHome();
-    const { driver, harness } = await makeDriver();
-    harness.track.mockClear();
+    const { driver } = await makeDriver();
 
     driver.handleUserInput('/theme light');
 
     await vi.waitFor(() => {
       expect(driver.state.appState.theme).toBe('light');
     });
-    expect(harness.track).toHaveBeenCalledWith('input_command', { command: 'theme' });
-    expect(harness.track).toHaveBeenCalledWith('theme_switch', { theme: 'light' });
   });
 
   it('dispatches /reload-tui without reloading the active session', async () => {
@@ -2285,8 +2260,7 @@ command = "vim"
 `,
       'utf-8',
     );
-    const { driver, session, harness } = await makeDriver();
-    harness.track.mockClear();
+    const { driver, session } = await makeDriver();
     session.reloadSession.mockClear();
 
     driver.handleUserInput('/reload-tui');
@@ -2296,7 +2270,6 @@ command = "vim"
     });
     expect(driver.state.appState.editorCommand).toBe('vim');
     expect(session.reloadSession).not.toHaveBeenCalled();
-    expect(harness.track).toHaveBeenCalledWith('input_command', { command: 'reload-tui' });
   });
 
   it('dispatches /reload through session reload and applies tui.toml', async () => {
@@ -2342,8 +2315,7 @@ command = "vim"
         },
       })),
     });
-    const { driver, harness } = await makeDriver(session);
-    harness.track.mockClear();
+    const { driver } = await makeDriver(session);
     session.reloadSession.mockClear();
     driver.handleUserInput('hello before reload');
     driver.state.appState.streamingPhase = 'idle';
@@ -2356,7 +2328,6 @@ command = "vim"
     await vi.waitFor(() => {
       expect(driver.state.appState.theme).toBe('light');
     });
-    expect(harness.track).toHaveBeenCalledWith('input_command', { command: 'reload' });
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('hello before reload');
     expect(transcript).toContain('Session reloaded.');
@@ -2422,13 +2393,12 @@ command = "vim"
     expect(transcript).toContain('Feedback ID: 7');
   });
 
-  it('tracks successful feedback submissions only after the request succeeds', async () => {
+  it('shows a feedback id only after the request succeeds', async () => {
     const { driver, harness } = await makeDriver(makeSession());
     const feedbackDriver = driver as unknown as FeedbackDriver;
     vi.mocked(promptFeedbackInput).mockImplementation(async () => ({ value: 'useful feedback' }));
     vi.mocked(promptFeedbackAttachment).mockImplementation(async () => 'none');
     harness.auth.submitFeedback.mockResolvedValueOnce({ kind: 'ok', feedbackId: 3 });
-    harness.track.mockClear();
 
     await handleFeedbackCommand(feedbackDriver as any);
 
@@ -2440,7 +2410,6 @@ command = "vim"
         model: 'k2',
       }),
     );
-    expect(harness.track).toHaveBeenCalledWith('feedback_submitted', undefined);
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('Feedback ID: 3');
   });
@@ -2734,36 +2703,14 @@ command = "vim"
     expect(transcript).toContain('Opening GitHub Issues as fallback');
   });
 
-  it('does not track feedback when the dialog is cancelled', async () => {
+  it('does not submit feedback when the dialog is cancelled', async () => {
     const { driver, harness } = await makeDriver(makeSession());
     const feedbackDriver = driver as unknown as FeedbackDriver;
     vi.mocked(promptFeedbackInput).mockImplementation(async () => undefined);
-    harness.track.mockClear();
 
     await handleFeedbackCommand(feedbackDriver as any);
 
     expect(harness.auth.submitFeedback).not.toHaveBeenCalled();
-    expect(harness.track).not.toHaveBeenCalledWith('feedback_submitted', undefined);
-  });
-
-  it('tracks blocked slash commands as invalid without counting them as executed commands', async () => {
-    const { driver, harness } = await makeDriver();
-    driver.state.appState.streamingPhase = 'waiting';
-
-    for (const command of ['/new', '/sessions']) {
-      harness.track.mockClear();
-
-      driver.handleUserInput(command);
-      await Promise.resolve();
-
-      expect(harness.track).toHaveBeenCalledWith('input_command_invalid', {
-        reason: 'blocked',
-        command: command.slice(1),
-      });
-      expect(harness.track).not.toHaveBeenCalledWith('input_command', {
-        command: command.slice(1),
-      });
-    }
   });
 
   it('does not re-enter plan mode after creating a plan-mode session', async () => {
@@ -2826,22 +2773,18 @@ command = "vim"
     expect(failedSession.onEvent).toHaveBeenCalledOnce();
   });
 
-  it('tracks Shift-Tab mode switches through the editor handler', async () => {
-    const { driver, session, harness } = await makeDriver();
-    harness.track.mockClear();
+  it('applies Shift-Tab plan mode through the editor handler', async () => {
+    const { driver, session } = await makeDriver();
 
     driver.state.editor.onShiftTab?.();
 
     await vi.waitFor(() => {
       expect(session.setPlanMode).toHaveBeenCalledWith(true);
     });
-    expect(harness.track).toHaveBeenCalledWith('shortcut_plan_toggle', { enabled: true });
-    expect(harness.track).toHaveBeenCalledWith('shortcut_mode_switch', { to_mode: 'plan' });
   });
 
-  it('routes /yolo through session permission state without app-layer telemetry duplication', async () => {
-    const { driver, session, harness } = await makeDriver();
-    harness.track.mockClear();
+  it('routes /yolo through session permission state', async () => {
+    const { driver, session } = await makeDriver();
 
     driver.handleUserInput('/yolo on');
 
@@ -2851,8 +2794,6 @@ command = "vim"
     expect(driver.state.appState).toMatchObject({
       permissionMode: 'yolo',
     });
-    expect(harness.track).toHaveBeenCalledWith('input_command', { command: 'yolo' });
-    expect(harness.track).not.toHaveBeenCalledWith('yolo_toggle', expect.anything());
   });
 
   it('hydrates MCP server status after subscribing to session events', async () => {
@@ -3714,16 +3655,14 @@ command = "vim"
   });
 
   it('queues editor input instead of prompting while a turn is already streaming', async () => {
-    const { driver, session, harness } = await makeDriver();
+    const { driver, session } = await makeDriver();
     driver.state.appState.streamingPhase = 'waiting';
-    harness.track.mockClear();
 
     driver.handleUserInput('queued message');
 
     expect(session.prompt).not.toHaveBeenCalled();
     expect(driver.state.queuedMessages).toEqual([{ text: 'queued message', agentId: 'main' }]);
     expect(driver.state.queueContainer.children.length).toBeGreaterThan(0);
-    expect(harness.track).toHaveBeenCalledWith('input_queue', undefined);
   });
 
   it('queues a slash-skill activation while a turn is streaming (like any other input) and activates on drain', async () => {
@@ -3738,12 +3677,11 @@ command = "vim"
         },
       ]),
     });
-    const { driver, harness } = await makeDriver(session);
+    const { driver } = await makeDriver(session);
     await (
       driver as unknown as { refreshSkillCommands(s: unknown): Promise<void> }
     ).refreshSkillCommands(session);
     driver.state.appState.streamingPhase = 'waiting';
-    harness.track.mockClear();
 
     driver.handleUserInput('/demo refactor auth and ui');
 
@@ -3757,7 +3695,6 @@ command = "vim"
         skillArgs: 'refactor auth and ui',
       },
     ]);
-    expect(harness.track).toHaveBeenCalledWith('input_queue', undefined);
 
     // Turn ends: the drain re-enters sendSkillActivation, which now fires.
     driver.state.appState.streamingPhase = 'idle';
@@ -3780,12 +3717,11 @@ command = "vim"
         },
       ]),
     });
-    const { driver, harness } = await makeDriver(session);
+    const { driver } = await makeDriver(session);
     await (
       driver as unknown as { refreshSkillCommands(s: unknown): Promise<void> }
     ).refreshSkillCommands(session);
     driver.state.appState.isCompacting = true;
-    harness.track.mockClear();
 
     driver.handleUserInput('/demo refactor auth and ui');
 
@@ -3800,7 +3736,6 @@ command = "vim"
       },
     ]);
     expect(driver.state.queueContainer.children.length).toBeGreaterThan(0);
-    expect(harness.track).toHaveBeenCalledWith('input_queue', undefined);
 
     driver.state.appState.isCompacting = false;
     const queued = driver.state.queuedMessages[0]!;
@@ -4519,14 +4454,12 @@ command = "vim"
   it('echoes a bash command with a $ prompt in the transcript', async () => {
     const runShellCommand = vi.fn(async () => ({ stdout: '', stderr: '', isError: false }));
     const session = makeSession({ runShellCommand });
-    const { driver, harness } = await makeDriver(session);
+    const { driver } = await makeDriver(session);
     driver.state.appState.inputMode = 'bash';
     driver.state.editor.inputMode = 'bash';
 
     driver.handleUserInput('ls');
     await Promise.resolve();
-
-    expect(harness.track).toHaveBeenCalledWith('shell_command', undefined);
 
     const transcript = stripSgr(driver.state.transcriptContainer.render(120).join('\n'));
     expect(transcript).toContain('$ ls');
@@ -5030,8 +4963,7 @@ command = "vim"
           }),
       ),
     });
-    const { driver, harness } = await makeDriver(session);
-    harness.track.mockClear();
+    const { driver } = await makeDriver(session);
 
     driver.handleUserInput('/init');
 
@@ -5048,13 +4980,11 @@ command = "vim"
       expect(driver.state.appState.streamingPhase).toBe('idle');
     });
     expect(driver.state.livePane.mode).toBe('idle');
-    expect(harness.track).toHaveBeenCalledWith('init_complete', undefined);
   });
 
   it('starts /btw through a forked side agent without changing the main busy state', async () => {
     const session = makeSession();
-    const { driver, harness } = await makeDriver(session);
-    harness.track.mockClear();
+    const { driver } = await makeDriver(session);
     driver.state.appState.streamingPhase = 'composing';
     driver.state.livePane.mode = 'thinking';
 
@@ -5069,7 +4999,6 @@ command = "vim"
     expect(session.steer).not.toHaveBeenCalled();
     expect(driver.state.appState.streamingPhase).toBe('composing');
     expect(driver.state.livePane.mode).toBe('thinking');
-    expect(harness.track).toHaveBeenCalledWith('input_command', { command: 'btw' });
   });
 
   it('opens /btw without a question and sends the first panel input to a side agent', async () => {
@@ -9244,6 +9173,10 @@ describe('KimiTUI wire-journal staleness', () => {
         expect(session.prompt).toHaveBeenCalledTimes(1);
       });
       await endActiveTurn(driver);
+      // The turn end kicks off a baseline refresh that re-reads the journal.
+      // Let it settle before appending, so the external turn is unambiguously
+      // newer than the baseline instead of racing its read.
+      await (driver as unknown as { wireTipRefresh: Promise<void> | null }).wireTipRefresh;
 
       // Simulate an external (ACP/mobile) client appending a turn this TUI
       // never rendered.

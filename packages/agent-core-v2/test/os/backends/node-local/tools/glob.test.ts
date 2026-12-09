@@ -7,7 +7,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { ensureRgPath, type RgProbe } from '#/os/backends/node-local/tools/rgLocator';
 import { PathSecurityError, type PathClass } from '#/tool/path-access';
-import { noopTelemetryService } from '#/app/telemetry/telemetry';
 import type { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
 import { stubWorkspaceContext } from '../../../../session/workspaceContext/stub-workspace-context';
 import {
@@ -25,7 +24,6 @@ import { FakeRuntime } from '#/runtime/fakeRuntime';
 import { HostFileSystem } from '#/os/backends/node-local/hostFsService';
 import { HostProcessService } from '#/os/backends/node-local/hostProcessService';
 import { probeHostEnvironmentFromNode } from '#/_base/execEnv/environmentProbe';
-import type { ITelemetryService, TelemetryProperties } from '#/app/telemetry/telemetry';
 import type { ExecutableToolContext, ExecutableToolResult, ToolExecution } from '#/tool/toolContract';
 
 vi.mock('#/os/backends/node-local/tools/rgLocator', () => ({
@@ -162,28 +160,6 @@ function execArgs(exec: ReturnType<typeof vi.fn>): string[] {
   return (exec.mock.calls[0] as ReadonlyArray<unknown>)[1] as string[];
 }
 
-function telemetryStub(
-  events: Array<{ event: string; properties: Record<string, unknown> }>,
-): ITelemetryService {
-  return {
-    _serviceBrand: undefined,
-    track: (event: string, properties?: TelemetryProperties) => {
-      events.push({ event, properties: properties ?? {} });
-    },
-    track2: (event, properties) => {
-      events.push({ event, properties: (properties as TelemetryProperties | undefined) ?? {} });
-    },
-    withContext: () => telemetryStub(events),
-    setContext: () => {},
-    addAppender: () => ({ dispose: () => {} }),
-    removeAppender: () => {},
-    setAppender: () => {},
-    setEnabled: () => {},
-    flush: async () => {},
-    shutdown: async () => {},
-  };
-}
-
 function isPromiseLike(value: ToolExecution | Promise<ToolExecution>): value is Promise<ToolExecution> {
   return typeof (value as Promise<ToolExecution>).then === 'function';
 }
@@ -227,7 +203,6 @@ function makeTool(
     exec?: ReturnType<typeof vi.fn>;
     stat?: ReturnType<typeof vi.fn>;
     readdir?: ReturnType<typeof vi.fn>;
-    telemetry?: ITelemetryService;
   } = {},
 ): { tool: GlobTool; exec: ReturnType<typeof vi.fn>; withCwd: ReturnType<typeof withCwdOf> } {
   const exec = opts.exec ?? execReturning('');
@@ -237,7 +212,6 @@ function makeTool(
   const tool = new GlobTool(
     createRuntime(fs, env, processService),
     workspaceConfig,
-    opts.telemetry ?? noopTelemetryService,
   );
   return { tool, exec, withCwd: withCwdOf(exec) };
 }
@@ -471,43 +445,33 @@ describe('GlobTool', () => {
     expect(retryArgs).toContain('1');
   });
 
-  it('surfaces an actionable error and tracks telemetry when rg is unavailable', async () => {
+  it('surfaces an actionable error when rg is unavailable', async () => {
     vi.mocked(ensureRgPath).mockRejectedValueOnce(
       new Error('ripgrep (rg) is not available on PATH'),
     );
-    const events: Array<{ event: string; properties: Record<string, unknown> }> = [];
     const exec = vi.fn();
-    const { tool } = makeTool(workspace, { exec, telemetry: telemetryStub(events) });
+    const { tool } = makeTool(workspace, { exec });
 
     const result = await execute(tool, { pattern: '*.ts' });
 
     expect(result).toMatchObject({ isError: true });
     expect(result.output).toContain('rg unavailable: ripgrep (rg) is not available on PATH');
     expect(exec).not.toHaveBeenCalled();
-    expect(events).toContainEqual({
-      event: 'glob_tool_rg_fallback',
-      properties: { outcome: 'failed' },
-    });
   });
 
-  it('tracks when glob uses a non-system ripgrep fallback', async () => {
+  it('uses a non-system ripgrep fallback', async () => {
     vi.mocked(ensureRgPath).mockResolvedValueOnce({
       path: '/mock/rg',
       source: 'share-bin-downloaded',
     });
-    const events: Array<{ event: string; properties: Record<string, unknown> }> = [];
     const exec = execReturning('/workspace/a.ts\n');
-    const { tool } = makeTool(workspace, { exec, telemetry: telemetryStub(events) });
+    const { tool } = makeTool(workspace, { exec });
 
     const result = await execute(tool, { pattern: '*.ts' });
 
     expect(result.isError).toBeFalsy();
     expect(result.output).toContain('a.ts');
     expect((exec.mock.calls[0] as ReadonlyArray<unknown>)[0]).toBe('/mock/rg');
-    expect(events).toContainEqual({
-      event: 'glob_tool_rg_fallback',
-      properties: { source: 'share-bin-downloaded', outcome: 'resolved' },
-    });
   });
 
   describe('skills / additional dirs', () => {
@@ -874,7 +838,7 @@ describe('GlobTool integration (real ripgrep)', () => {
     await touch('old.ts', new Date('2020-01-01T00:00:00Z'));
     await touch('mid.ts', new Date('2022-01-01T00:00:00Z'));
     await touch('new.ts', new Date('2024-01-01T00:00:00Z'));
-    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws(), noopTelemetryService);
+    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws());
 
     const result = await execute(tool, { pattern: '*.ts', path: tmpDir! });
 
@@ -885,7 +849,7 @@ describe('GlobTool integration (real ripgrep)', () => {
     await touch('root.ts', new Date('2024-01-01T00:00:00Z'));
     await touch('src/a.ts', new Date('2023-01-01T00:00:00Z'));
     await touch('src/sub/b.ts', new Date('2022-01-01T00:00:00Z'));
-    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws(), noopTelemetryService);
+    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws());
 
     const result = await execute(tool, { pattern: '*.ts', path: tmpDir! });
 
@@ -898,7 +862,7 @@ describe('GlobTool integration (real ripgrep)', () => {
     await touch('src/a.ts', new Date('2024-01-01T00:00:00Z'));
     await touch('test/a.ts', new Date('2023-01-01T00:00:00Z'));
     await touch('other/a.ts', new Date('2022-01-01T00:00:00Z'));
-    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws(), noopTelemetryService);
+    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws());
 
     const result = await execute(tool, { pattern: '{src,test}/*.ts', path: tmpDir! });
 
@@ -911,7 +875,7 @@ describe('GlobTool integration (real ripgrep)', () => {
     await touch('src/a.ts', new Date('2024-01-01T00:00:00Z'));
     await touch('src/sub/b.ts', new Date('2023-01-01T00:00:00Z'));
     await touch('other/c.ts', new Date('2022-01-01T00:00:00Z'));
-    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws(), noopTelemetryService);
+    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws());
 
     const result = await execute(tool, { pattern: 'src/**/*.ts', path: tmpDir! });
 
@@ -922,7 +886,7 @@ describe('GlobTool integration (real ripgrep)', () => {
 
   it('treats an escaped brace as a literal filename', async () => {
     await touch('{a,b}.ts', new Date('2024-01-01T00:00:00Z'));
-    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws(), noopTelemetryService);
+    const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws());
 
     const result = await execute(tool, { pattern: '\\{a,b\\}.ts', path: tmpDir! });
 
@@ -934,7 +898,7 @@ describe('GlobTool integration (real ripgrep)', () => {
     try {
       const extFile = path.join(externalDir, 'pkg.ts');
       await fs.writeFile(extFile, '');
-      const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws(), noopTelemetryService);
+      const tool = new GlobTool(createRuntime(realFs, realEnv, realProcessService), ws());
 
       const result = await execute(tool, { pattern: '*.ts', path: externalDir });
 

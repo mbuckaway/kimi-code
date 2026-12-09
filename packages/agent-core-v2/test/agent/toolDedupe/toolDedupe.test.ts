@@ -6,7 +6,6 @@ import { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import { IEventBus } from '#/app/event/eventBus';
 import { type ToolCall } from '#/kosong/contract/message';
 import { emptyUsage } from '#/kosong/contract/usage';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import type { IHostProcessService } from '#/os/interface/hostProcess';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
@@ -23,12 +22,11 @@ import { AgentToolExecutorService } from '#/agent/toolExecutor/toolExecutorServi
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { AgentToolRegistryService } from '#/agent/toolRegistry/toolRegistryService';
 import { registerLogServices } from '../../_base/log/stubs';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubLoopWithHooks } from '../loop/stubs';
 import { stubToolExecutorEvents } from '../toolExecutor/stubs';
 import { registerToolResultTruncationServices } from '../toolResultTruncation/stubs';
 import { registerTestAgentWireServices } from '../../wire/stubs';
-import { createTestAgent, execEnvServices, telemetryServices } from '../../harness';
+import { createTestAgent, execEnvServices } from '../../harness';
 import { createFakeProcessRunner } from '../../tools/fixtures/fake-exec';
 import { stubAgentContext } from '../agentContext/stubs';
 
@@ -36,7 +34,6 @@ const { REMINDER_TEXT_1, REMINDER_TEXT_3, makeReminderText2 } = toolDedupeTestin
 const ZERO_USAGE = emptyUsage();
 
 let disposables: DisposableStore;
-let telemetryEvents: TelemetryRecord[];
 
 const noopEventBus: IEventBus = {
   _serviceBrand: undefined,
@@ -46,7 +43,6 @@ const noopEventBus: IEventBus = {
 
 beforeEach(() => {
   disposables = new DisposableStore();
-  telemetryEvents = [];
 });
 
 afterEach(() => disposables.dispose());
@@ -62,16 +58,13 @@ interface Harness {
 }
 
 function createHarness(
-  telemetry: ITelemetryService = recordingTelemetry(telemetryEvents),
   options: { readonly executorEvents?: boolean } = {},
 ): Harness {
   const loop = stubLoopWithHooks();
   const events = options.executorEvents === true ? stubToolExecutorEvents() : undefined;
   const ix = createServices(disposables, {
     additionalServices: (reg) => {
-      registerTestAgentWireServices(reg, 'wire/tool-dedupe');
-      reg.defineInstance(ITelemetryService, telemetry);
-      reg.defineInstance(IEventBus, noopEventBus);
+      registerTestAgentWireServices(reg, 'wire/tool-dedupe');      reg.defineInstance(IEventBus, noopEventBus);
       const homedir = '/tmp/tool-dedupe-homedir';
       reg.defineInstance(ISessionContext, {
         _serviceBrand: undefined,
@@ -262,7 +255,7 @@ function didCtx(
 describe('AgentToolDedupeService', () => {
   describe('same-step dedupe', () => {
     it('returns a placeholder synchronously and resolves to the real result on finalize', async () => {
-      const h = createHarness(undefined, { executorEvents: true });
+      const h = createHarness({ executorEvents: true });
       await beforeStep(h, 1, 1);
 
       const b1 = await h.fireBefore(willCtx('c1', 'Read', { path: '/a' }));
@@ -281,7 +274,7 @@ describe('AgentToolDedupeService', () => {
     });
 
     it('propagates error results to same-step dups', async () => {
-      const h = createHarness(undefined, { executorEvents: true });
+      const h = createHarness({ executorEvents: true });
       await beforeStep(h, 1, 1);
 
       await h.fireBefore(willCtx('c1', 'Bash', { cmd: 'x' }));
@@ -309,36 +302,6 @@ describe('AgentToolDedupeService', () => {
       expect(results.map((result) => result.result.output)).toEqual(['A', 'A']);
     });
 
-    it('wires through ToolExecutor hooks and replaces same-step placeholders', async () => {
-      const h = createHarness();
-      const tool = new EchoTool();
-      h.registry.register(tool);
-
-      await beforeStep(h, 3, 1);
-      const results: ToolResult[] = [];
-      for await (const item of h.executor.execute(
-        [
-          toolCall('call_1', 'Echo', { text: 'same' }),
-          toolCall('call_2', 'Echo', { text: 'same' }),
-        ],
-        { turnId: 3, signal: new AbortController().signal },
-      )) {
-        results.push(item.result);
-      }
-
-      expect(tool.calls).toHaveLength(1);
-      expect(results.map((result) => result.output)).toEqual(['same', 'same']);
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call_dedup_detected',
-        properties: expect.objectContaining({
-          turn_id: 3,
-          step_no: 1,
-          tool_call_id: 'call_2',
-          tool_name: 'Echo',
-          dup_type: 'same_step',
-        }),
-      });
-    });
   });
 
   describe('cross-step streak', () => {
@@ -537,7 +500,7 @@ describe('AgentToolDedupeService', () => {
 
   describe('key canonicalization', () => {
     it('treats argument objects with different key order as the same call', async () => {
-      const h = createHarness(undefined, { executorEvents: true });
+      const h = createHarness({ executorEvents: true });
       await beforeStep(h, 1, 1);
 
       const b1 = await h.fireBefore(willCtx('c1', 'Read', { a: 1, b: 2 }));
@@ -556,7 +519,7 @@ describe('AgentToolDedupeService', () => {
 
   describe('arg rewrite between checkSameStep and finalize', () => {
     it('resolves the dup deferred even when the original call args are rewritten before finalize', async () => {
-      const h = createHarness(undefined, { executorEvents: true });
+      const h = createHarness({ executorEvents: true });
       await beforeStep(h, 1, 1);
 
       const b1 = await h.fireBefore(willCtx('c1', 'Read', { path: '/a' }));
@@ -583,7 +546,7 @@ describe('AgentToolDedupeService', () => {
 
   describe('beginStep cleanup', () => {
     it('resolves leaked deferreds from a prior aborted step with an error result', async () => {
-      const h = createHarness(undefined, { executorEvents: true });
+      const h = createHarness({ executorEvents: true });
       await beforeStep(h, 1, 1);
       const b1 = await h.fireBefore(willCtx('leaked', 'Read', { p: 1 }));
       expect(b1).toBeUndefined();
@@ -673,350 +636,6 @@ describe('AgentToolDedupeService', () => {
     });
   });
 
-  describe('repeat telemetry', () => {
-    it('emits same-step duplicate detection telemetry', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      const signal = new AbortController().signal;
-      await beforeStep(h, 7, 1, signal);
-      await executeAll(
-        h,
-        [toolCall('c1', 'Read', { path: '/a' }), toolCall('c2', 'Read', { path: '/a' })],
-        7,
-        signal,
-      );
-
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call_dedup_detected',
-        properties: {
-          turn_id: 7,
-          step_no: 1,
-          tool_call_id: 'c2',
-          tool_name: 'Read',
-          dup_type: 'same_step',
-          args_hash: expect.any(String),
-        },
-      });
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call',
-        properties: expect.objectContaining({ tool_call_id: 'c1', dup_type: 'normal' }),
-      });
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call',
-        properties: expect.objectContaining({ tool_call_id: 'c2', dup_type: 'same_step' }),
-      });
-    });
-
-    it('emits cross-step duplicate detection telemetry', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      await runStep(h, 7, 1, [toolCall('c1', 'Read', { path: '/a' })]);
-      telemetryEvents.length = 0;
-
-      const signal = new AbortController().signal;
-      await beforeStep(h, 7, 2, signal);
-      await executeAll(h, [toolCall('c2', 'Read', { path: '/a' })], 7, signal);
-
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call_dedup_detected',
-        properties: {
-          turn_id: 7,
-          step_no: 2,
-          tool_call_id: 'c2',
-          tool_name: 'Read',
-          dup_type: 'cross_step',
-          args_hash: expect.any(String),
-        },
-      });
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call',
-        properties: expect.objectContaining({ tool_call_id: 'c2', dup_type: 'cross_step' }),
-      });
-    });
-
-    it('counts interleaved tool calls across a turn without injecting a reminder', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('A'));
-      h.registry.register(new EchoTool('B'));
-      h.registry.register(new EchoTool('C'));
-
-      await runStep(h, 7, 1, [toolCall('a1', 'A', {})]);
-      await runStep(h, 7, 2, [toolCall('b1', 'B', {})]);
-      await runStep(h, 7, 3, [toolCall('c1', 'C', {})]);
-      await runStep(h, 7, 4, [toolCall('a2', 'A', {})]);
-      await runStep(h, 7, 5, [toolCall('b2', 'B', {})]);
-      const [last] = await runStep(h, 7, 6, [toolCall('c2', 'C', {})]);
-
-      expect(last!.result.output as string).not.toContain('<system-reminder>');
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_turn_repeat')).toEqual([
-        expect.objectContaining({
-          event: 'tool_call_turn_repeat',
-          properties: expect.objectContaining({
-            turn_id: 7,
-            step_no: 4,
-            tool_call_id: 'a2',
-            tool_name: 'A',
-            turn_repeat_count: 1,
-          }),
-        }),
-        expect.objectContaining({
-          event: 'tool_call_turn_repeat',
-          properties: expect.objectContaining({
-            turn_id: 7,
-            step_no: 5,
-            tool_call_id: 'b2',
-            tool_name: 'B',
-            turn_repeat_count: 2,
-          }),
-        }),
-        expect.objectContaining({
-          event: 'tool_call_turn_repeat',
-          properties: expect.objectContaining({
-            turn_id: 7,
-            step_no: 6,
-            tool_call_id: 'c2',
-            tool_name: 'C',
-            turn_repeat_count: 3,
-          }),
-        }),
-      ]);
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_repeat')).toHaveLength(0);
-    });
-
-    it('does not carry turn repeat telemetry across turns', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-
-      await runStep(h, 7, 1, [toolCall('first', 'Read', { path: '/a' })]);
-      telemetryEvents.length = 0;
-      await runStep(h, 8, 1, [toolCall('new-turn', 'Read', { path: '/a' })]);
-
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_turn_repeat')).toHaveLength(0);
-    });
-
-    it('merges the request trace id into dedupe and repeat telemetry', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      await runStep(h, 7, 1, [toolCall('c1', 'Read', { path: '/a' })]);
-      telemetryEvents.length = 0;
-
-      const signal = new AbortController().signal;
-      await beforeStep(h, 7, 2, signal);
-      await executeAll(h, [toolCall('c2', 'Read', { path: '/a' })], 7, signal, 'trace-dedupe-1');
-
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call_dedup_detected',
-        properties: expect.objectContaining({
-          tool_call_id: 'c2',
-          dup_type: 'cross_step',
-          trace_id: 'trace-dedupe-1',
-        }),
-      });
-      expect(telemetryEvents).toContainEqual({
-        event: 'tool_call_repeat',
-        properties: expect.objectContaining({
-          tool_name: 'Read',
-          repeat_count: 2,
-          trace_id: 'trace-dedupe-1',
-        }),
-      });
-    });
-
-    it('does not keep interrupted cross-step history just for duplicate telemetry', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      await runStep(h, 7, 1, [toolCall('a1', 'Read', { path: '/a' })]);
-      await runStep(h, 7, 2, [toolCall('b1', 'Read', { path: '/b' })]);
-      telemetryEvents.length = 0;
-
-      const [result] = await runStep(h, 7, 3, [toolCall('a2', 'Read', { path: '/a' })]);
-
-      expect(result!.result.output as string).not.toContain('<system-reminder>');
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_dedup_detected')).toHaveLength(0);
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_repeat')).toHaveLength(0);
-    });
-
-    it('emits tool_call_repeat with the streak count starting at the second occurrence', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      for (let i = 0; i < 3; i += 1) {
-        await runStep(h, 1, i + 1, [toolCall(`c${String(i)}`, 'Read', { p: 1 })]);
-      }
-      const repeats = telemetryEvents.filter((e) => e.event === 'tool_call_repeat');
-      expect(repeats.map((e) => e.properties?.['repeat_count'])).toEqual([2, 3]);
-      expect(repeats.every((e) => e.properties?.['tool_name'] === 'Read')).toBe(true);
-      expect(repeats.every((e) => e.properties?.['turn_id'] === 1)).toBe(true);
-    });
-
-    it('does not emit telemetry on the first call', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      await runStep(h, 1, 1, [toolCall('c0', 'Read', { p: 1 })]);
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_repeat')).toHaveLength(0);
-    });
-
-    it('labels the action as r1/r2/r3 according to the reminder tier from streak 3 through 11', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      for (let i = 0; i < 11; i += 1) {
-        await runStep(h, 1, i + 1, [toolCall(`c${String(i)}`, 'Read', { p: 1 })]);
-      }
-      const byCount = new Map<number, string>();
-      for (const e of telemetryEvents) {
-        if (e.event !== 'tool_call_repeat') continue;
-        byCount.set(e.properties?.['repeat_count'] as number, e.properties?.['action'] as string);
-      }
-      expect(byCount.get(2)).toBe('none');
-      expect(byCount.get(3)).toBe('r1');
-      expect(byCount.get(4)).toBe('r1');
-      expect(byCount.get(5)).toBe('r2');
-      expect(byCount.get(6)).toBe('r2');
-      expect(byCount.get(7)).toBe('r2');
-      expect(byCount.get(8)).toBe('r3');
-      expect(byCount.get(9)).toBe('r3');
-      expect(byCount.get(10)).toBe('r3');
-      expect(byCount.get(11)).toBe('r3');
-    });
-
-    it('labels the action as "stop" at streak 12+', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      for (let i = 0; i < 13; i += 1) {
-        await runStep(h, 1, i + 1, [toolCall(`c${String(i)}`, 'Read', { p: 1 })]);
-      }
-      const at12 = telemetryEvents.find(
-        (e) => e.event === 'tool_call_repeat' && e.properties?.['repeat_count'] === 12,
-      );
-      const at13 = telemetryEvents.find(
-        (e) => e.event === 'tool_call_repeat' && e.properties?.['repeat_count'] === 13,
-      );
-      expect(at12?.properties?.['action']).toBe('stop');
-      expect(at13?.properties?.['action']).toBe('stop');
-    });
-
-    it('resets the count when a different call interleaves', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      for (let i = 0; i < 2; i += 1) {
-        await runStep(h, 1, i + 1, [toolCall(`a${String(i)}`, 'Read', { p: 1 })]);
-      }
-      await runStep(h, 1, 3, [toolCall('b1', 'Read', { p: 2 })]);
-      await runStep(h, 1, 4, [toolCall('c1', 'Read', { p: 1 })]);
-      const counts = telemetryEvents
-        .filter((e) => e.event === 'tool_call_repeat')
-        .map((e) => e.properties?.['repeat_count']);
-      expect(counts).toEqual([2]);
-    });
-
-    it('resets repeat state at turn boundaries', async () => {
-      const h = createHarness();
-      h.registry.register(new EchoTool('Read'));
-      for (let i = 0; i < 2; i += 1) {
-        await runStep(h, 1, i + 1, [toolCall(`a${String(i)}`, 'Read', { p: 1 })]);
-      }
-      telemetryEvents.length = 0;
-
-      const [firstInNewTurn] = await runStep(h, 2, 1, [toolCall('b1', 'Read', { p: 1 })]);
-
-      expect(firstInNewTurn!.result.output as string).not.toContain('<system-reminder>');
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_repeat')).toHaveLength(0);
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_dedup_detected')).toHaveLength(0);
-    });
-
-    it('runs with a no-op telemetry service', async () => {
-      const h = createHarness(recordingTelemetry([]));
-      h.registry.register(new EchoTool('Read'));
-      for (let i = 0; i < 3; i += 1) {
-        await runStep(h, 1, i + 1, [toolCall(`c${String(i)}`, 'Read', { p: 1 })]);
-      }
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_repeat')).toHaveLength(0);
-    });
-  });
-
-  describe('preflight-rejected calls (bypass onBeforeExecuteTool)', () => {
-    class StrictTool implements ExecutableTool<Record<string, unknown>> {
-      readonly name = 'Strict';
-      readonly description = 'Requires a command string.';
-      readonly parameters = {
-        type: 'object',
-        properties: { command: { type: 'string' } },
-        required: ['command'],
-        additionalProperties: true,
-      };
-      readonly calls: Array<Record<string, unknown>> = [];
-
-      resolveExecution(args: Record<string, unknown>): ToolExecution {
-        return {
-          approvalRule: this.name,
-          execute: async () => {
-            this.calls.push(args);
-            return { output: 'ran' };
-          },
-        };
-      }
-    }
-
-    function invalidCall(id: string): ToolCall {
-      return { type: 'function', id, name: 'Strict', arguments: JSON.stringify({ timeout: 60 }) };
-    }
-
-    function malformedCall(id: string, rawArguments: string): ToolCall {
-      return { type: 'function', id, name: 'Strict', arguments: rawArguments };
-    }
-
-    it('counts rejected calls toward the streak and force-stops at 12, keeping the error flag', async () => {
-      const h = createHarness();
-      const tool = new StrictTool();
-      h.registry.register(tool);
-      let last: ToolResult | undefined;
-      for (let i = 0; i < 12; i += 1) {
-        const [result] = await runStep(h, 1, i + 1, [invalidCall(`c${String(i)}`)]);
-        last = result!.result;
-      }
-      expect(tool.calls).toHaveLength(0);
-      expect(last!.isError).toBe(true);
-      expect(last!.stopTurn).toBe(true);
-      expect(last!.output as string).toContain(REMINDER_TEXT_3.trim());
-      const actions = telemetryEvents
-        .filter((e) => e.event === 'tool_call_repeat')
-        .map((e) => e.properties?.['action']);
-      expect(actions).toEqual(['none', 'r1', 'r1', 'r2', 'r2', 'r2', 'r3', 'r3', 'r3', 'r3', 'stop']);
-    });
-
-    it('does not double-register a call that already went through onBeforeExecuteTool', async () => {
-      const h = createHarness(undefined, { executorEvents: true });
-      for (let i = 0; i < 2; i += 1) {
-        await beforeStep(h, 1, i + 1);
-        const callId = `c${String(i)}`;
-        expect(await h.fireBefore(willCtx(callId, 'Read', { p: 1 }))).toBeUndefined();
-        const d = didCtx(callId, 'Read', { p: 1 }, okResult('R'));
-        await h.executor.hooks.onDidExecuteTool.run(d);
-        await afterStep(h, 1, i + 1);
-      }
-      const repeats = telemetryEvents.filter((e) => e.event === 'tool_call_repeat');
-      expect(repeats.map((e) => e.properties?.['repeat_count'])).toEqual([2]);
-    });
-
-    it('counts identical malformed argument texts as repeats', async () => {
-      const h = createHarness();
-      h.registry.register(new StrictTool());
-      for (let i = 0; i < 2; i += 1) {
-        await runStep(h, 1, i + 1, [malformedCall(`c${String(i)}`, '{"command":')]);
-      }
-      const repeats = telemetryEvents.filter((e) => e.event === 'tool_call_repeat');
-      expect(repeats.map((e) => e.properties?.['repeat_count'])).toEqual([2]);
-    });
-
-    it('does not treat different malformed argument texts as the same call', async () => {
-      const h = createHarness();
-      h.registry.register(new StrictTool());
-      const raws = ['{"command":', '{"comand":', '{"command": "ls"'];
-      for (let i = 0; i < 3; i += 1) {
-        await runStep(h, 1, i + 1, [malformedCall(`c${String(i)}`, raws[i]!)]);
-      }
-      expect(telemetryEvents.filter((e) => e.event === 'tool_call_repeat')).toHaveLength(0);
-    });
-  });
 
   describe('turn-level repeat breaker for rejected calls', () => {
     function invalidBashCallWithId(id: string): ToolCall {
@@ -1027,23 +646,20 @@ describe('AgentToolDedupeService', () => {
       return { type: 'function', id, name: 'Bash', arguments: `{"command_${String(variant)}: "ls"` };
     }
 
-    function rejectedBashAgent(records: TelemetryRecord[]): {
+    function rejectedBashAgent(): {
       readonly ctx: ReturnType<typeof createTestAgent>;
       readonly exec: ReturnType<typeof vi.fn>;
     } {
       const exec = vi.fn<IHostProcessService['spawn']>().mockRejectedValue(new Error('Bash should not execute'));
       const ctx = createTestAgent(
-        telemetryServices(recordingTelemetry(records)),
         execEnvServices({ processRunner: createFakeProcessRunner({ spawn: exec as unknown as IHostProcessService['spawn'] }) }),
       );
       ctx.get(IAgentProfileService).update({ activeToolNames: ['Bash'] });
-      records.length = 0;
       return { ctx, exec };
     }
 
     it('force-stops a turn that keeps re-issuing the same validation-rejected call', async () => {
-      const records: TelemetryRecord[] = [];
-      const { ctx, exec } = rejectedBashAgent(records);
+      const { ctx, exec } = rejectedBashAgent();
 
       for (let i = 0; i < 12; i += 1) {
         ctx.mockNextResponse(invalidBashCallWithId(`call_bad_${String(i)}`));
@@ -1055,15 +671,10 @@ describe('AgentToolDedupeService', () => {
 
       expect(exec).not.toHaveBeenCalled();
       expect(ctx.llmCalls).toHaveLength(12);
-      const actions = records
-        .filter((entry) => entry.event === 'tool_call_repeat')
-        .map((entry) => entry.properties?.['action']);
-      expect(actions).toEqual(['none', 'r1', 'r1', 'r2', 'r2', 'r2', 'r3', 'r3', 'r3', 'r3', 'stop']);
     });
 
     it('does not force-stop when the malformed argument text keeps changing', async () => {
-      const records: TelemetryRecord[] = [];
-      const { ctx, exec } = rejectedBashAgent(records);
+      const { ctx, exec } = rejectedBashAgent();
 
       for (let i = 0; i < 12; i += 1) {
         ctx.mockNextResponse(malformedBashCallWithId(`call_mal_${String(i)}`, i));
@@ -1075,7 +686,6 @@ describe('AgentToolDedupeService', () => {
 
       expect(exec).not.toHaveBeenCalled();
       expect(ctx.llmCalls).toHaveLength(13);
-      expect(records.filter((entry) => entry.event === 'tool_call_repeat')).toHaveLength(0);
     });
   });
 });

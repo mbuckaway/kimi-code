@@ -66,7 +66,6 @@ function makeHost(options?: {
     showStatus: vi.fn(),
     showError: vi.fn(),
     showNotice: vi.fn(),
-    track: vi.fn(),
   } as unknown as SlashCommandHost & {
     harness: {
       getConfig: ReturnType<typeof vi.fn>;

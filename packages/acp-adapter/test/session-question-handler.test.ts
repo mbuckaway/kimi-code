@@ -23,7 +23,7 @@ import {
 } from '@moonshot-ai/kimi-code-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AcpSession, type TelemetryTrackFn } from '../src/session';
+import { AcpSession } from '../src/session';
 
 /**
  * Build a stub {@link Session} that captures the question handler
@@ -106,15 +106,9 @@ function makeReq(overrides: Partial<QuestionRequest> = {}): QuestionRequest {
 
 describe('AcpSession.handleQuestion', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
-  let trackCalls: Array<{ event: string; properties?: Record<string, unknown> }>;
-  let track: TelemetryTrackFn;
 
   beforeEach(() => {
     warnSpy = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
-    trackCalls = [];
-    track = (event: string, properties?: Record<string, unknown>) => {
-      trackCalls.push({ event, properties });
-    };
   });
 
   afterEach(() => {
@@ -126,16 +120,16 @@ describe('AcpSession.handleQuestion', () => {
     const { session } = makeQuestionSession('s-q-1');
     const setSpy = vi.fn();
     (session as unknown as { setQuestionHandler: typeof setSpy }).setQuestionHandler = setSpy;
-    new AcpSession(conn, session, undefined, track);
+    new AcpSession(conn, session);
     expect(setSpy).toHaveBeenCalledTimes(1);
     expect(typeof setSpy.mock.calls[0]![0]).toBe('function');
   });
 
-  it('happy path: forwards a single question and resolves with the matched answer + question_answered', async () => {
+  it('happy path: forwards a single question and resolves with the matched answer', async () => {
     const { conn, raw } = makeConn();
     const handle = makeQuestionSession('s-q-happy');
     raw.reply = { outcome: { outcome: 'selected', optionId: 'q0_opt_0' } };
-    new AcpSession(conn, handle.session, undefined, track);
+    new AcpSession(conn, handle.session);
 
     const answer = await handle.invokeHandler(makeReq());
 
@@ -163,38 +157,35 @@ describe('AcpSession.handleQuestion', () => {
     expect(req.toolCall.content).toEqual([
       { type: 'content', content: { type: 'text', text: '哪个口味？' } },
     ]);
-    expect(trackCalls).toEqual([{ event: 'question_answered', properties: { answered: 1 } }]);
   });
 
-  it('skip: q0_skip resolves to null with question_dismissed telemetry', async () => {
+  it('skip: q0_skip resolves to null', async () => {
     const { conn, raw } = makeConn();
     const handle = makeQuestionSession('s-q-skip');
     raw.reply = { outcome: { outcome: 'selected', optionId: 'q0_skip' } };
-    new AcpSession(conn, handle.session, undefined, track);
+    new AcpSession(conn, handle.session);
 
     const answer = await handle.invokeHandler(makeReq());
 
     expect(answer).toBeNull();
-    expect(trackCalls).toEqual([{ event: 'question_dismissed', properties: undefined }]);
   });
 
-  it('cancelled: outcome cancelled resolves to null with question_dismissed', async () => {
+  it('cancelled: outcome cancelled resolves to null', async () => {
     const { conn, raw } = makeConn();
     const handle = makeQuestionSession('s-q-cancel');
     raw.reply = { outcome: { outcome: 'cancelled' } };
-    new AcpSession(conn, handle.session, undefined, track);
+    new AcpSession(conn, handle.session);
 
     const answer = await handle.invokeHandler(makeReq());
 
     expect(answer).toBeNull();
-    expect(trackCalls).toEqual([{ event: 'question_dismissed', properties: undefined }]);
   });
 
-  it('multi-question degradation: 3 questions → only first asked + question_degraded', async () => {
+  it('multi-question degradation: 3 questions → only first asked', async () => {
     const { conn, raw } = makeConn();
     const handle = makeQuestionSession('s-q-multi');
     raw.reply = { outcome: { outcome: 'selected', optionId: 'q0_opt_1' } };
-    new AcpSession(conn, handle.session, undefined, track);
+    new AcpSession(conn, handle.session);
 
     const extra1: QuestionItem = { question: 'Q2', options: [{ label: 'a' }] };
     const extra2: QuestionItem = { question: 'Q3', options: [{ label: 'b' }] };
@@ -204,11 +195,6 @@ describe('AcpSession.handleQuestion', () => {
 
     expect(answer).toEqual({ '哪个口味？': '巧克力' });
     expect(raw.permissionRequests).toHaveLength(1);
-    // Telemetry: degraded(multi_question) first, then answered.
-    expect(trackCalls).toEqual([
-      { event: 'question_degraded', properties: { reason: 'multi_question', dropped: 2 } },
-      { event: 'question_answered', properties: { answered: 1 } },
-    ]);
     // log.warn fired with the dropped count.
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('degrading to first question only'),
@@ -216,11 +202,11 @@ describe('AcpSession.handleQuestion', () => {
     );
   });
 
-  it('multiSelect degradation: still asks the question + question_degraded', async () => {
+  it('multiSelect degradation: still asks the question', async () => {
     const { conn, raw } = makeConn();
     const handle = makeQuestionSession('s-q-multisel');
     raw.reply = { outcome: { outcome: 'selected', optionId: 'q0_opt_0' } };
-    new AcpSession(conn, handle.session, undefined, track);
+    new AcpSession(conn, handle.session);
 
     const multi: QuestionItem = {
       question: 'Pick any',
@@ -234,17 +220,13 @@ describe('AcpSession.handleQuestion', () => {
 
     expect(answer).toEqual({ 'Pick any': 'a' });
     expect(raw.permissionRequests).toHaveLength(1);
-    expect(trackCalls).toEqual([
-      { event: 'question_degraded', properties: { reason: 'multi_select' } },
-      { event: 'question_answered', properties: { answered: 1 } },
-    ]);
   });
 
   it('requestPermission throw → log.warn + null', async () => {
     const { conn, raw } = makeConn();
     const handle = makeQuestionSession('s-q-throw');
     raw.shouldThrow = true;
-    new AcpSession(conn, handle.session, undefined, track);
+    new AcpSession(conn, handle.session);
 
     const answer = await handle.invokeHandler(makeReq());
 
@@ -253,21 +235,6 @@ describe('AcpSession.handleQuestion', () => {
       expect.stringContaining('requestPermission (question) failed'),
       expect.objectContaining({ toolCallId: 'tc-ask-1' }),
     );
-    // No question_answered / question_dismissed emitted on throw — the
-    // RPC failure is its own observability path (log.warn above).
-    expect(trackCalls).toEqual([]);
   });
 
-  it('no track sink: handler still runs without emitting telemetry', async () => {
-    const { conn, raw } = makeConn();
-    const handle = makeQuestionSession('s-q-no-track');
-    raw.reply = { outcome: { outcome: 'selected', optionId: 'q0_opt_0' } };
-    // No track passed.
-    new AcpSession(conn, handle.session);
-
-    const answer = await handle.invokeHandler(makeReq());
-
-    expect(answer).toEqual({ '哪个口味？': '香草' });
-    expect(trackCalls).toEqual([]);
-  });
 });

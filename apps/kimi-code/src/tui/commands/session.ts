@@ -205,7 +205,6 @@ export async function handleInitCommand(host: SlashCommandHost): Promise<void> {
   host.beginSessionRequest();
   try {
     await session.init();
-    host.track('init_complete');
     host.streamingUI.finalizeTurn((item) => {
       host.sendQueuedMessage(session, item);
     });

@@ -9,7 +9,6 @@ import { describe, expect, test } from 'vitest';
 import { convertMCPContentBlock, mcpResultToExecutableOutput } from '../../src/mcp/output';
 import { StdioMcpClient } from '../../src/mcp/client-stdio';
 import type { MCPContentBlock, MCPToolResult } from '../../src/mcp/types';
-import type { TelemetryClient } from '../../src/telemetry';
 import { sniffImageDimensions } from '../../src/tools/support/file-type';
 
 const MCP_OUTPUT_TRUNCATED_TEXT =
@@ -227,27 +226,6 @@ describe('mcpResultToExecutableOutput', () => {
   function result(content: MCPContentBlock[], isError = false): MCPToolResult {
     return { content, isError };
   }
-
-  test('emits image_compress telemetry tagged mcp_tool_result', { timeout: 30_000 }, async () => {
-    const events: { event: string; props: Record<string, unknown> }[] = [];
-    const telemetry: TelemetryClient = {
-      track: (event, props) => events.push({ event, props: props ?? {} }),
-    };
-    const big = Buffer.from(
-      await new Jimp({ width: 3600, height: 1800, color: 0x3366ccff }).getBuffer('image/png'),
-    ).toString('base64');
-
-    await mcpResultToExecutableOutput(
-      result([{ type: 'image', data: big, mimeType: 'image/png' }]),
-      'mcp__s__shot',
-      { telemetry },
-    );
-
-    expect(events).toHaveLength(1);
-    expect(events[0]!.event).toBe('image_compress');
-    expect(events[0]!.props['source']).toBe('mcp_tool_result');
-    expect(events[0]!.props['outcome']).toBe('compressed');
-  });
 
   test('collapses a single text part into a plain string', async () => {
     const out = await mcpResultToExecutableOutput(

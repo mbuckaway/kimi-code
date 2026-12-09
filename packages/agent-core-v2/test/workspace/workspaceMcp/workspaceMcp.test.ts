@@ -16,7 +16,6 @@ import { AsyncEmitter, Emitter } from '#/_base/event';
 import { ILogService } from '#/_base/log/log';
 import { IMcpOAuthService } from '#/app/mcpConfig/oauthService';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import type { McpServerConfig } from '#/mcpCore/config-schema';
 import {
   McpConnectionManager,
@@ -115,9 +114,7 @@ describe('WorkspaceMcpService', () => {
         reg.definePartialInstance(IWorkspaceContext, { cwd, workspaceId: 'test-workspace' });
         reg.defineInstance(IWorkspaceMcpConfigService, mcpConfigStub());
         reg.definePartialInstance(IMcpOAuthService, oauthService);
-        reg.defineInstance(ILogService, stubLog());
-        reg.defineInstance(ITelemetryService, noopTelemetryService);
-        const runtime = Object.assign(
+        reg.defineInstance(ILogService, stubLog());        const runtime = Object.assign(
           new FakeRuntime(
             { workspaceId: 'test-workspace', runtimeId: 'local', generation: 'test-generation' },
             { capabilities: ['process'] },

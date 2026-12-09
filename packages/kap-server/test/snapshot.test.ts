@@ -20,7 +20,6 @@ import {
   ISessionUsageService,
   IWireService,
   ISessionManager,
-  ITelemetryService,
   IWorkspaceService,
   agentContextOf,
   getLiveSessionById,
@@ -138,7 +137,6 @@ describe('server-v2 snapshot route enrichment', () => {
           },
         ],
         [IWorkspaceService, { get: async () => ({ root: '/workspace' }) }],
-        [ITelemetryService, { withContext: () => ({ track2: () => {} }) }],
         [
           IAppendLogStore,
           {
@@ -303,7 +301,6 @@ describe('server-v2 snapshot route enrichment', () => {
           },
         ],
         [IWorkspaceService, { get: async () => ({ root: '/workspace' }) }],
-        [ITelemetryService, { withContext: () => ({ track2: () => {} }) }],
         [
           IAppendLogStore,
           {

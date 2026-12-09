@@ -52,12 +52,10 @@ import {
   type ModelRequestInput,
   type ModelRequester,
 } from '#/kosong/model/modelRequester';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { ILogService } from '#/_base/log/log';
 import { Error2, ErrorCodes } from '#/errors';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 import type { WireRecord } from '#/wire/record';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubBootstrap } from '../../app/bootstrap/stubs';
 
 import {
@@ -218,8 +216,6 @@ function createService(
       logWarnings.push(message);
     },
   };
-  const telemetryRecords: TelemetryRecord[] = [];
-  const telemetry = recordingTelemetry(telemetryRecords);
   const toolSelect: Partial<IAgentToolSelectService> = {
     enabled: () => false,
     shapeTools: (entries) => entries,
@@ -252,9 +248,7 @@ function createService(
   ix.stub(IAgentProfileService, profile);
   ix.stub(ISessionUsageService, usage);
   ix.stub(IConfigService, config);
-  ix.stub(ILogService, log);
-  ix.stub(ITelemetryService, telemetry);
-  ix.stub(IModelCatalog, {
+  ix.stub(ILogService, log);  ix.stub(IModelCatalog, {
     _serviceBrand: undefined,
     get: () => requester.model,
     getRequester: () => requester,
@@ -277,7 +271,6 @@ function createService(
     dispatcher: ix.get(IEventDispatcher),
     records,
     events,
-    telemetryRecords,
     measuredCalls,
     logWarnings,
   };
@@ -1136,105 +1129,9 @@ describe('AgentLLMRequesterService trace id', () => {
     expect(request.trace.traceId).toBeUndefined();
   });
 
-  it('attaches trace_id, turn_id and step_no to api_error from the failed request', async () => {
-    const requester = createTracedRequester(null);
-    Object.defineProperty(requester, 'request', {
-      value: async function* () {
-        const events: ModelRequestEvent[] = [];
-        for (const event of events) yield event;
-        throw new APIStatusError(500, 'boom', 'req-1', null, 'trace-fail-1');
-      },
-    });
-    const { service, telemetryRecords } = createService(requester, passthroughProjector);
-    const request = service.start({ source: { type: 'turn', turnId: 3, step: 2 } });
-    await expect(request.result).rejects.toMatchObject({ statusCode: 500 });
 
-    expect(telemetryRecords).toContainEqual({
-      event: 'api_error',
-      properties: expect.objectContaining({
-        error_type: '5xx_server',
-        trace_id: 'trace-fail-1',
-        turn_id: 3,
-        step_no: 2,
-      }),
-    });
-    expect(request.trace.traceId).toBe('trace-fail-1');
-  });
 
-  it('computes retryable from the unwrapped cause of a coded provider failure', async () => {
-    const requester = createTracedRequester(null);
-    Object.defineProperty(requester, 'request', {
-      value: async function* () {
-        const events: ModelRequestEvent[] = [];
-        for (const event of events) yield event;
-        throw new Error2(ErrorCodes.PROVIDER_RATE_LIMIT, 'too many requests', {
-          cause: new APIStatusError(429, 'too many requests', 'req-429'),
-        });
-      },
-    });
-    const { service, telemetryRecords } = createService(requester, passthroughProjector);
-    const request = service.start();
-    await expect(request.result).rejects.toMatchObject({
-      code: ErrorCodes.PROVIDER_RATE_LIMIT,
-      message: 'too many requests',
-    });
 
-    expect(telemetryRecords).toContainEqual({
-      event: 'api_error',
-      properties: expect.objectContaining({ retryable: true, status_code: 429 }),
-    });
-  });
-
-  it('keeps the header-captured trace when the request fails after headers arrived', async () => {
-    const requester = createTracedRequester(null);
-    Object.defineProperty(requester, 'request', {
-      value: async function* (...args: unknown[]) {
-        const requestOptions = args[2] as
-          | { onTraceId?: (traceId: string | null) => void }
-          | undefined;
-        requestOptions?.onTraceId?.('trace-mid-stream');
-        const events: ModelRequestEvent[] = [];
-        for (const event of events) yield event;
-        throw new APIEmptyResponseError('no content, no tool calls');
-      },
-    });
-    const { service, telemetryRecords } = createService(requester, passthroughProjector);
-    const request = service.start({ source: { type: 'turn', turnId: 4, step: 1 } });
-    await expect(request.result).rejects.toThrow();
-
-    const apiError = telemetryRecords.find((record) => record.event === 'api_error');
-    expect(apiError?.properties?.['trace_id']).toBe('trace-mid-stream');
-    expect(request.trace.traceId).toBe('trace-mid-stream');
-  });
-
-  it('clears the previous physical request trace before a projection retry', async () => {
-    const requester = createTracedRequester(null);
-    let attempts = 0;
-    Object.defineProperty(requester, 'request', {
-      value: async function* (...args: unknown[]) {
-        const events: ModelRequestEvent[] = [];
-        for (const event of events) yield event;
-        attempts += 1;
-        const requestOptions = args[2] as
-          | { onTraceId?: (traceId: string | null) => void }
-          | undefined;
-        if (attempts === 1) {
-          requestOptions?.onTraceId?.('trace-first-projection');
-          throw new APIRequestTooLargeError(413, 'retry with degraded media');
-        }
-        throw new APIConnectionError('socket hang up');
-      },
-    });
-    const { service, telemetryRecords } = createService(requester, passthroughProjector);
-    const request = service.start();
-    await expect(request.result).rejects.toThrow('socket hang up');
-
-    expect(attempts).toBe(2);
-    expect(request.trace.traceId).toBeUndefined();
-    expect(
-      telemetryRecords.find((record) => record.event === 'api_error')?.properties?.['trace_id'],
-    ).toBeUndefined();
-  });
 });
 
 describe('AgentLLMRequesterService media resolver wiring', () => {

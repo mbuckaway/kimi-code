@@ -146,8 +146,6 @@ export class CronCreateTool implements ICronCreateTool {
 
         const humanSchedule = cronToHuman(parsed);
 
-        this.cron.emitScheduled(task, this.scopeContext.agentId);
-
         const output: CronCreateOutput = {
           id: task.id,
           cron: normalizedCron,

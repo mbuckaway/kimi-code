@@ -12,7 +12,6 @@ import type { IPluginService } from '#/app/plugin/plugin';
 import type { ISessionManager } from '#/app/sessionManager/sessionManager';
 import type { IBuiltinSkillSource } from '#/features/skill/catalog/builtinSkillSource';
 import type { IAppStateService } from '#/app/state/appState';
-import type { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import type { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import type { SessionLifecycleService } from '#/workspace/sessionLifecycle/sessionLifecycleService';
@@ -56,7 +55,6 @@ export interface ProgramDependencies {
   readonly agentProfiles: IAgentProfileRegistry;
   readonly builtinAgentProfiles: IBuiltinAgentProfileLoader;
   readonly builtinSkills: IBuiltinSkillSource;
-  readonly telemetry: ITelemetryService;
   readonly docs: IAtomicDocumentStore;
   createSessionController(input: ProgramSessionControllerInput): SessionLifecycleService;
 }

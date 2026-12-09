@@ -30,7 +30,6 @@ export const configResponseSchema = z
     subagent: z.unknown().optional(),
     secondary_model: z.unknown().optional(),
     experimental: z.record(z.string(), z.boolean()).optional(),
-    telemetry: z.boolean().optional(),
     raw: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
@@ -57,6 +56,5 @@ export const patchConfigRequestSchema = z.object({
   subagent: z.unknown().optional(),
   secondary_model: z.unknown().optional(),
   experimental: z.record(z.string(), z.boolean()).optional(),
-  telemetry: z.boolean().optional(),
 });
 export type PatchConfigRequest = z.infer<typeof patchConfigRequestSchema>;

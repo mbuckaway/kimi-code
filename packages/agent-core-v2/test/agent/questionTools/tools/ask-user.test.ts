@@ -10,7 +10,6 @@ import {
   type AskUserQuestionInput,
 } from '#/agent/tools/ask-user-question/ask-user-question';
 import { AskUserQuestionTool } from '#/agent/tools/ask-user-question/askUserQuestionTool';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IAgentTaskService } from '#/agent/task/task';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentToolPolicyService } from '#/agent/toolPolicy/toolPolicy';
@@ -60,13 +59,11 @@ function makeTool(
 ): {
   readonly tool: IAskUserQuestionTool;
   readonly request: ReturnType<typeof vi.fn>;
-  readonly telemetryTrack: ReturnType<typeof vi.fn>;
   readonly registerTask: ReturnType<typeof vi.fn>;
   readonly getTask: ReturnType<typeof vi.fn>;
   readonly lastRegisteredTask: () => QuestionBackgroundTask | undefined;
 } {
   const request = vi.fn(options.request ?? (async () => ({ Postgres: true }) as QuestionResult));
-  const telemetryTrack = vi.fn();
   let lastTask: QuestionBackgroundTask | undefined;
   const registerTask = vi.fn((task: QuestionBackgroundTask) => {
     lastTask = task;
@@ -91,9 +88,7 @@ function makeTool(
   const activeTaskTools = options.activeTaskTools ?? TASK_TOOLS;
   const ix = createServices(disposables, {
     additionalServices: (reg) => {
-      reg.definePartialInstance(ISessionQuestionService, { request });
-      reg.definePartialInstance(ITelemetryService, { track2: telemetryTrack });
-      reg.definePartialInstance(IAgentTaskService, { registerTask, getTask });
+      reg.definePartialInstance(ISessionQuestionService, { request });      reg.definePartialInstance(IAgentTaskService, { registerTask, getTask });
       reg.definePartialInstance(IAgentScopeContext, { agentId: 'main' });
       reg.definePartialInstance(IAgentToolPolicyService, {
         isToolActive: (name: string) => activeTaskTools.has(name),
@@ -103,7 +98,7 @@ function makeTool(
     strict: true,
   });
   const tool = ix.get(IAskUserQuestionTool);
-  return { tool, request, telemetryTrack, registerTask, getTask, lastRegisteredTask: () => lastTask };
+  return { tool, request, registerTask, getTask, lastRegisteredTask: () => lastTask };
 }
 
 describe('AskUserQuestionTool', () => {
@@ -318,7 +313,7 @@ describe('AskUserQuestionTool', () => {
   });
 
   it('dispatches questions through the session question service', async () => {
-    const { tool, request, telemetryTrack } = makeTool();
+    const { tool, request } = makeTool();
 
     const result = await executeTool(tool, {
       turnId: 0,
@@ -346,12 +341,7 @@ describe('AskUserQuestionTool', () => {
         ],
       },
       { signal, agentId: 'main' },
-    );
-    expect(telemetryTrack).toHaveBeenCalledWith('question_answered', {
-      answered: 1,
-      trace_id: undefined,
-    });
-  });
+    );  });
 
   it('passes empty headers and option descriptions through verbatim (v1 wire parity)', async () => {
     const { tool, request } = makeTool();
@@ -386,7 +376,7 @@ describe('AskUserQuestionTool', () => {
   });
 
   it('tracks the structured question answer method without leaking it into output', async () => {
-    const { tool, telemetryTrack } = makeTool({
+    const { tool } = makeTool({
       request: async () => ({
         answers: { 'Which database?': 'SQLite' },
         method: 'number_key',
@@ -402,33 +392,10 @@ describe('AskUserQuestionTool', () => {
 
     expect(result).toMatchObject({ isError: false });
     expect(result.output).toBe(JSON.stringify({ answers: { 'Which database?': 'SQLite' } }));
-    expect(telemetryTrack).toHaveBeenCalledWith('question_answered', {
-      answered: 1,
-      method: 'number_key',
-      trace_id: undefined,
-    });
-  });
-
-  it('merges the request trace id into question telemetry', async () => {
-    const { tool, telemetryTrack } = makeTool();
-
-    const result = await executeTool(tool, {
-      turnId: 0,
-      toolCallId: 'call_question',
-      args: input(),
-      signal,
-      trace: { traceId: 'trace-q-1' },
-    });
-
-    expect(result).toMatchObject({ isError: false });
-    expect(telemetryTrack).toHaveBeenCalledWith('question_answered', {
-      answered: 1,
-      trace_id: 'trace-q-1',
-    });
   });
 
   it('returns a dismissed message when every question is dismissed', async () => {
-    const { tool, telemetryTrack } = makeTool({ request: async () => null });
+    const { tool } = makeTool({ request: async () => null });
 
     const result = await executeTool(tool, {
       turnId: 0,
@@ -441,9 +408,7 @@ describe('AskUserQuestionTool', () => {
 
     expect(result).toMatchObject({ isError: false });
     expect(result.output).toContain('dismissed');
-    expect(result.output).toContain('answers');
-    expect(telemetryTrack).toHaveBeenCalledWith('question_dismissed', { trace_id: undefined });
-  });
+    expect(result.output).toContain('answers');  });
 
   it('resolves question service error responses as dismissed answers', async () => {
     const { tool } = makeTool({

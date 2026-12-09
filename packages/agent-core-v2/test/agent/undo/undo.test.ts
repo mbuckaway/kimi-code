@@ -19,7 +19,6 @@ import { IAgentConversationUndoService } from '#/agent/undo/undo';
 import { ContextUndone } from '#/agent/undo/undoService';
 import { AgentStatusUpdated } from '#/agent/usage/usageEvents';
 import { IEventBus } from '#/app/event/eventBus';
-import { IAgentTelemetryContextService } from '#/app/telemetry/agentTelemetryContext';
 import { ErrorCodes } from '#/errors';
 import { ISessionMetadata } from '#/session/sessionMetadata/sessionMetadata';
 import { ToolsUpdateStore } from '#/features/todo/todoOps';
@@ -27,13 +26,11 @@ import { AgentTodo } from '#/features/todo/todoAgentRuntime';
 import { type ReplayableStateKey } from '#/state/state';
 import { IWireService } from '#/wire/wire';
 
-import { createTestAgent, execEnvServices, telemetryServices, type TestAgentContext } from '../../harness';
+import { createTestAgent, execEnvServices, type TestAgentContext } from '../../harness';
 import { createFakeHostFs } from '../../tools/fixtures/fake-exec';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 
 describe('AgentConversationUndoService', () => {
   let ctx: TestAgentContext;
-  let records: TelemetryRecord[];
 
   afterEach(async () => {
     try {
@@ -44,9 +41,7 @@ describe('AgentConversationUndoService', () => {
   });
 
   function setup() {
-    records = [];
     ctx = createTestAgent(
-      telemetryServices(recordingTelemetry(records)),
       execEnvServices({ hostFs: createFakeHostFs({ mkdir: async () => {} }) }),
     );
     ctx.get(IAgentContextMemoryService);
@@ -263,7 +258,7 @@ describe('AgentConversationUndoService', () => {
     expect(ctx.resolve(AgentTodo).get()).toEqual([{ title: 'kept', status: 'pending' }]);
   });
 
-  it('restores plan mode and its telemetry mirror to their pre-turn value', async () => {
+  it('restores plan mode to its pre-turn value', async () => {
     setup();
     const undo = ctx.get(IAgentConversationUndoService);
     ctx.appendTurnExchange('u1', 'a1');
@@ -278,7 +273,6 @@ describe('AgentConversationUndoService', () => {
       await undo.undo(1);
 
       expect(ctx.agentState.get(planKey).active).toBe(false);
-      expect(ctx.get(IAgentTelemetryContextService).get().mode).toBe('agent');
       expect(restoredModes).toEqual([false]);
     } finally {
       subscription.dispose();
@@ -451,7 +445,6 @@ describe('AgentConversationUndoService', () => {
         expect(ctx.context.get()).toEqual([]);
         expect(reconciled).toEqual(expectedReconciled);
         expect(undone).toEqual([]);
-        expect(records.filter((record) => record.event === 'conversation_undo')).toEqual([]);
       } finally {
         subscription.dispose();
         flush.mockRestore();
@@ -503,7 +496,7 @@ describe('AgentConversationUndoService', () => {
     expect(ctx.context.get()).toEqual([]);
   });
 
-  it('publishes context.undone and tracks conversation_undo', async () => {
+  it('publishes context.undone', async () => {
     setup();
     ctx.get(IAgentConversationUndoService);
     ctx.appendTurnExchange('u1', 'a1');
@@ -511,10 +504,6 @@ describe('AgentConversationUndoService', () => {
 
     await ctx.rpc.undoHistory({ count: 1 });
 
-    expect(records).toContainEqual({
-      event: 'conversation_undo',
-      properties: { agent_id: 'main', count: 1 },
-    });
     expect(ctx.context.get().map((m) => m.role)).toEqual(['user', 'assistant']);
   });
 
@@ -579,10 +568,6 @@ describe('AgentConversationUndoService', () => {
 
       expect(ctx.context.get().map((message) => message.role)).toEqual(['user', 'assistant']);
       expect(undone).toEqual([1]);
-      expect(records).toContainEqual({
-        event: 'conversation_undo',
-        properties: { agent_id: 'main', count: 1 },
-      });
     } finally {
       subscription.dispose();
       update.mockRestore();

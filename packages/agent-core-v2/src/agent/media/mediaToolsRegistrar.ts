@@ -6,7 +6,6 @@ import { defineState } from '#/state/state';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { IEventBus } from '#/app/event/eventBus';
 import { AgentStatusUpdated } from '#/agent/usage/usageEvents';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IModelCatalog, type Model } from '#/kosong/model/catalog';
 import { type ModelRequester } from '#/kosong/model/modelRequester';
 import { IAgentRuntimeService } from '#/agent/runtimeBinding/agentRuntime';
@@ -36,7 +35,6 @@ export class AgentMediaToolsRegistrar extends Service implements IAgentMediaTool
     @IEventBus eventBus: IEventBus,
     @IAgentRuntimeService private readonly runtime: IAgentRuntimeService,
     @ISessionWorkspaceContext private readonly workspaceCtx: ISessionWorkspaceContext,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentStateService private readonly states: IAgentStateService,
     @ISessionSkillCatalog private readonly skillCatalog?: ISessionSkillCatalog,
   ) {
@@ -120,16 +118,8 @@ export class AgentMediaToolsRegistrar extends Service implements IAgentMediaTool
         },
       },
       capabilities,
-      videoUploader: createVideoUploader(requester, {
-        client: this.telemetry,
-        props: {
-          model: modelAlias,
-          provider_type: model?.providerType ?? model?.protocol,
-          protocol: model?.protocol,
-        },
-      }),
+      videoUploader: createVideoUploader(requester),
       inlineVideoSupported: model?.protocol !== 'openai' && model?.protocol !== 'openai_responses',
-      telemetry: this.telemetry,
     });
   }
 }

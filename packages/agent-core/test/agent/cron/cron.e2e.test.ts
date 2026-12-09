@@ -93,7 +93,7 @@ describe('Cron — session E2E (P1.9)', () => {
     // Schedule via the full tool surface — the scheduling path goes
     // through validation (parse, 5-year window, cap, byte length) just
     // like the LLM-driven path. A back-door `store.add(...)` would
-    // bypass `emitScheduled` telemetry and skip the byte-length /
+    // bypass `emitScheduled` and skip the byte-length /
     // expression checks; that would not be the production code path
     // this commit is meant to smoke.
     const createTool = new CronCreateTool(ctx.agent.cron!);

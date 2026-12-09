@@ -30,7 +30,6 @@ import {
   reservePrompt,
   ISessionContext,
   resumeSessionById,
-  ITelemetryService,
   applyPromptMetadataUpdate,
   isError2,
   Error2,
@@ -264,13 +263,11 @@ export function registerPromptsRoutes(app: PromptRouteHost, core: Scope): void {
           req.body.model ?? (switchingProfile ? undefined : sessionModel || undefined),
         );
 
-        const telemetry = core.accessor.get(ITelemetryService).withContext({ sessionId: session_id });
         preparedMedia = await resolvePromptMediaFiles(
           req.body.content,
           core.accessor.get(IFileService),
           core.accessor.get(IBootstrapService).cacheDir,
           {
-            telemetry,
             resolveOriginalsDir: async () => {
               const session = await resumeSessionById(core.accessor, session_id);
               if (session === undefined) return undefined;

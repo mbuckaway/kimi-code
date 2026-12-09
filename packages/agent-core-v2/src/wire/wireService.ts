@@ -5,7 +5,6 @@ import { LifecycleScope } from '#/app/scopes';
 import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { IAgentBlobService } from '#/agent/blob/agentBlobService';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { ContentPart } from '#/kosong/contract/message';
 import {
   type AppendLogTruncation,
@@ -50,7 +49,6 @@ export class WireService extends Service implements IWireService {
     @IAgentBlobService private readonly blobService: IAgentBlobService,
     @IFileSystemStorageService private readonly storage: IFileSystemStorageService,
     @ILogService private readonly logger: ILogService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
   ) {
     super();
     this.wireScope = scopeContext.scope();
@@ -181,7 +179,6 @@ export class WireService extends Service implements IWireService {
         appendLog: this.log,
         storage: this.storage,
         log: this.logger,
-        telemetry: this.telemetry,
       },
       this.wireScope,
       AGENT_WIRE_RECORD_KEY,

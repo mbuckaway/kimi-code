@@ -27,7 +27,6 @@ function fakeAgent(opts: { type?: 'main' | 'sub'; goal?: GoalMode } = {}): Agent
     type: opts.type ?? 'main',
     records: { logRecord: () => {} },
     emitEvent: () => {},
-    telemetry: { track: () => {} },
     context: { appendSystemReminder: () => {} },
     permission: { mode: 'manual' },
   } as unknown as Agent;

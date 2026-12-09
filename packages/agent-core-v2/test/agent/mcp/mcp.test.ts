@@ -11,7 +11,6 @@ import { Event } from '#/_base/event';
 import { abortError } from '#/_base/utils/abort';
 import type { Event2 } from '#/app/event/event2';
 import { IEventBus } from '#/app/event/eventBus';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { McpConnectionManager, McpServerEntry } from '#/mcpCore/connection-manager';
 import { IAgentMcpService } from '#/agent/mcp/mcp';
 import { AgentMcpService } from '#/agent/mcp/mcpService';
@@ -34,7 +33,6 @@ import { IAgentStateService } from '#/agent/state/agentState';
 import { AgentStateService } from '#/agent/state/agentStateService';
 
 import { createTestAgent, mcpServices, type TestAgentContext } from '../../harness';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubLoopWithHooks } from '../loop/stubs';
 import { stubToolResultTruncationService } from '../toolResultTruncation/stubs';
 import {
@@ -200,7 +198,6 @@ describe('AgentMcpService', () => {
   let disposables: DisposableStore;
   let ix: TestInstantiationService;
   let events: Event2[];
-  let telemetryEvents: TelemetryRecord[];
   let wire: IWireService;
   let dispatcher: IEventDispatcher;
   let wireRecordListeners: Set<(record: WireRecord) => void>;
@@ -209,16 +206,13 @@ describe('AgentMcpService', () => {
     disposables = new DisposableStore();
     ix = disposables.add(new TestInstantiationService());
     events = [];
-    telemetryEvents = [];
     wireRecordListeners = new Set();
     ix.stub(IEventBus, {
       publish: (event) => {
         events.push(event);
       },
       subscribe: () => toDisposable(() => {}),
-    });
-    ix.stub(ITelemetryService, recordingTelemetry(telemetryEvents));
-    ix.set(IAgentToolRegistryService, new SyncDescriptor(AgentToolRegistryService));
+    });    ix.set(IAgentToolRegistryService, new SyncDescriptor(AgentToolRegistryService));
     ix.set(IAgentToolExecutorService, new SyncDescriptor(AgentToolExecutorService));
     ix.stub(IAgentToolResultTruncationService, stubToolResultTruncationService());
     ix.stub(IAgentLoopService, stubLoopWithHooks());
@@ -1094,57 +1088,6 @@ describe('AgentMcpService', () => {
     ]);
   });
 
-  it('reports MCP image compression telemetry through the wrapped tool path', { timeout: 30_000 }, async () => {
-    const manager = new FakeMcpManager();
-    const image = Buffer.from(
-      await new Jimp({ width: 3600, height: 1800, color: 0x3366ccff }).getBuffer('image/png'),
-    ).toString('base64');
-    const client: MCPClient = {
-      async listTools() {
-        return [
-          {
-            name: 'shot',
-            description: 'Returns a large image',
-            inputSchema: { type: 'object', properties: {} },
-          },
-        ];
-      },
-      async callTool() {
-        return {
-          content: [{ type: 'image', data: image, mimeType: 'image/png' }],
-          isError: false,
-        };
-      },
-      async ping() {},
-    };
-    manager.setResolved('s', client, await discoverTools(client));
-    createService(manager);
-    manager.connect('s');
-
-    const shot = ix.get(IAgentToolRegistryService).resolve('mcp__s__shot');
-    const result = await executeTool(shot!, {
-      turnId: 1,
-      toolCallId: 'tc-large-image',
-      args: {},
-      signal: new AbortController().signal,
-    });
-
-    expect(result.isError).toBeUndefined();
-    const imageCompressEvents = telemetryEvents.filter((record) => record.event === 'image_compress');
-    expect(imageCompressEvents).toHaveLength(1);
-    const properties = imageCompressEvents[0]!.properties;
-    expect(properties).toEqual(
-      expect.objectContaining({
-        source: 'mcp_tool_result',
-        outcome: 'compressed',
-        input_mime: 'image/png',
-        original_width: 3600,
-        original_height: 1800,
-      }),
-    );
-    expect(properties?.['final_width']).toBeLessThanOrEqual(3000);
-    expect(properties?.['final_height']).toBeLessThanOrEqual(3000);
-  });
 
   it('forwards the execution AbortSignal through the wrapped MCP tool', async () => {
     const manager = new FakeMcpManager();

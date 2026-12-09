@@ -72,11 +72,6 @@ import { createOriginHook, isOriginAllowed, parseCorsOrigins } from './middlewar
 import { createSecurityHeadersHook } from './middleware/securityHeaders';
 import { createAuthHook } from './middleware/auth';
 import { GuiStoreService } from './services/guiStore/guiStoreService';
-import {
-  initializeServerTelemetry,
-  type ServerTelemetry,
-  shutdownServerTelemetry,
-} from './services/telemetry';
 import { TranscriptService } from './services/transcript/transcriptService';
 import { ModelCatalogRefreshScheduler } from './services/modelCatalog/modelCatalogRefreshScheduler';
 import { startConfigChangedPublisher } from './services/config/configChangedPublisher';
@@ -124,7 +119,6 @@ export interface ServerStartOptions {
   readonly skillDirs?: readonly string[];
   readonly webAssetsDir?: string;
   readonly serverVersion?: string;
-  readonly telemetry?: boolean;
 }
 
 export interface RunningServer {
@@ -219,18 +213,6 @@ export async function startServer(opts: ServerStartOptions): Promise<RunningServ
     },
     [...logSeed(logging), ...(opts.seeds ?? [])],
   );
-
-  let telemetry: ServerTelemetry = {};
-  if (opts.telemetry === true) {
-    try {
-      telemetry = await initializeServerTelemetry(core, homeDir);
-    } catch (error) {
-      logger.warn(
-        { err: error instanceof Error ? error.message : String(error) },
-        'telemetry initialization failed; continuing without telemetry',
-      );
-    }
-  }
 
   if (exposureClass !== 'loopback') {
     logger.warn(
@@ -330,14 +312,6 @@ export async function startServer(opts: ServerStartOptions): Promise<RunningServ
     await runTeardownStep('modelCatalogRefreshScheduler.dispose', () =>
       modelCatalogRefreshScheduler.dispose(),
     );
-    try {
-      await shutdownServerTelemetry(telemetry);
-    } catch (error) {
-      logger.warn(
-        { err: error instanceof Error ? error.message : String(error) },
-        'telemetry shutdown failed; continuing server cleanup',
-      );
-    }
     let closeDrainBudgetTimer: ReturnType<typeof setTimeout> | undefined;
     const closeDrainBudget = new Promise<'spent'>((resolve) => {
       closeDrainBudgetTimer = setTimeout(() => resolve('spent'), CLOSE_DRAIN_TIMEOUT_MS);

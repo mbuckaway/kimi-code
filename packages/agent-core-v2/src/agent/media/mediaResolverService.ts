@@ -6,7 +6,6 @@ import { defineState } from '#/state/state';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { IFileService } from '#/app/file/fileService';
 import { LifecycleScope } from '#/app/scopes';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { ContentPart, Message } from '#/kosong/contract/message';
 import type { ModelRequester } from '#/kosong/model/modelRequester';
 import { IBlobStore } from '#/persistence/interface/blobStore';
@@ -52,7 +51,6 @@ export class AgentMediaResolverService implements IAgentMediaResolverService {
   constructor(
     @IFileService private readonly files: IFileService,
     @IBlobStore private readonly blobs: IBlobStore,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentStateService private readonly states: IAgentStateService,
     @ISessionMediaStore private readonly mediaStore: ISessionMediaStore,
   ) {
@@ -261,14 +259,7 @@ export class AgentMediaResolverService implements IAgentMediaResolverService {
     const model = requester.model;
     const inlineSupported = inlineVideoSupportedForProtocol(model.protocol);
 
-    const uploader = createVideoUploader(requester, {
-      client: this.telemetry,
-      props: {
-        model: model.name,
-        provider_type: model.providerType ?? model.protocol,
-        protocol: model.protocol,
-      },
-    });
+    const uploader = createVideoUploader(requester);
     if (uploader === undefined) {
       return {
         part: inlineSupported ? inlineVideoPart(bytes, mimeType) : videoTag(tagPath),

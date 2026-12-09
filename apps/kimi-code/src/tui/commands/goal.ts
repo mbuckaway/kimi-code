@@ -40,7 +40,6 @@ type GoalCommandHost = Pick<
   | 'setAppState'
   | 'showError'
   | 'showStatus'
-  | 'track'
   | 'mountEditorReplacement'
   | 'restoreEditor'
   | 'restoreInputText'
@@ -262,7 +261,6 @@ async function queueNextGoal(
     host.showError(formatErrorMessage(error));
     return;
   }
-  host.track('goal_queue_append');
   if (!hasCurrentGoal) host.requestQueuedGoalPromotion?.();
   host.state.transcriptContainer.addChild(
     new UpcomingGoalAddedMessageComponent(),
@@ -282,7 +280,6 @@ async function showGoalQueueManager(
     return;
   }
 
-  host.track('goal_queue_manage');
   host.mountEditorReplacement(
     new GoalQueueManagerComponent({
       goals: snapshot.goals,
@@ -313,12 +310,10 @@ async function handleGoalQueueManagerAction(
         goalId: action.goalId,
         direction: action.direction,
       });
-      host.track('goal_queue_move', { direction: action.direction });
       return snapshot;
     }
     case 'delete': {
       const snapshot = await removeGoalQueueItem(session, { goalId: action.goalId });
-      host.track('goal_queue_remove');
       return snapshot;
     }
     case 'edit':
@@ -371,7 +366,6 @@ async function handleGoalQueueEditResult(
     goalId: result.goalId,
     objective: result.objective,
   });
-  host.track('goal_queue_update');
   await showGoalQueueManager(host, result.goalId);
 }
 
@@ -503,7 +497,6 @@ async function pauseGoal(host: SlashCommandHost): Promise<void> {
     host.showError(formatErrorMessage(error));
     return;
   }
-  host.track('goal_pause');
   host.showStatus('Goal paused. Use `/goal resume` to continue.');
 }
 
@@ -523,7 +516,6 @@ async function resumeGoal(host: SlashCommandHost): Promise<void> {
     host.showError(formatErrorMessage(error));
     return;
   }
-  host.track('goal_resume');
   host.sendNormalUserInput(RESUME_GOAL_INPUT);
 }
 
@@ -540,13 +532,11 @@ async function cancelGoal(host: SlashCommandHost): Promise<void> {
     host.showError(formatErrorMessage(error));
     return;
   }
-  host.track('goal_cancel');
   host.showNotice('Goal cancelled.');
 }
 
 async function showGoalStatus(host: SlashCommandHost): Promise<void> {
   const { goal } = await host.requireSession().getGoal();
-  host.track('goal_status', { status: goal?.status ?? 'none' });
   if (goal === null) {
     host.showStatus('No goal set. Start one with `/goal <objective>`.');
     return;

@@ -578,27 +578,6 @@ describe('SessionService.create', () => {
     expect(state.sessions[0]!.metadata?.['cwd']).toBe('/tmp/x');
   });
 
-  it('passes client telemetry metadata through to core createSession', async () => {
-    await svc.create(
-      { metadata: { cwd: '/tmp/web' } },
-      {
-        client: {
-          id: 'web_test_client',
-          name: 'kimi-code-web',
-          version: '0.1.1',
-          uiMode: 'web',
-        },
-      },
-    );
-
-    expect(state.createPayloads[0]!.client).toEqual({
-      id: 'web_test_client',
-      name: 'kimi-code-web',
-      version: '0.1.1',
-      uiMode: 'web',
-    });
-  });
-
   it('rejects when metadata.cwd is absent (daemon route must pre-resolve workspace_id → cwd)', async () => {
     await expect(svc.create({} as unknown as Parameters<typeof svc.create>[0])).rejects.toThrow(
       /metadata\.cwd is required/,

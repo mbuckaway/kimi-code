@@ -1,11 +1,9 @@
 import type { ContentPart } from '@moonshot-ai/kosong';
 
-import type { TelemetryClient } from '../../telemetry';
-import type { LLMRequestTrace } from '../../loop/llm';
 import { parseToolCallArguments } from '../../loop/tool-args-parse';
 import type { ExecutableToolResult } from '../../loop/types';
 
-import { canonicalTelemetryArgs } from './canonical-args';
+import { canonicalArgsKey } from './canonical-args';
 
 const REMINDER_TEXT_1 =
   '\n\n<system-reminder>\n' +
@@ -52,7 +50,7 @@ function makeDeferred<T>(): Deferred<T> {
 }
 
 function makeKey(toolName: string, args: unknown): string {
-  return `${toolName} ${canonicalTelemetryArgs(args)}`;
+  return `${toolName} ${canonicalArgsKey(args)}`;
 }
 
 function appendReminder(result: ExecutableToolResult, reminderText: string): ExecutableToolResult {
@@ -109,10 +107,6 @@ const DEDUP_PLACEHOLDER_RESULT: ExecutableToolResult = { output: '' };
  *   cannot keep spinning on the same call. Force-stop does not flip a
  *   successful tool result into an error — the underlying tool's `isError`
  *   is preserved.
- *
- * Telemetry: every finalized original call with streak >= 2 emits a
- * `tool_call_repeat` event carrying the current streak count as `repeat_count`
- * along with the tool name and which action was taken (none/r1/r2/r3/stop).
  */
 export class ToolCallDeduplicator {
   private stepDeferreds = new Map<string, Deferred<ExecutableToolResult>>();
@@ -130,17 +124,8 @@ export class ToolCallDeduplicator {
   private callKeyByCallId = new Map<string, string>();
   private consecutiveKey: string | null = null;
   private consecutiveCount = 0;
-  private readonly telemetry: TelemetryClient | undefined;
-  private requestTrace: LLMRequestTrace | undefined;
 
-  constructor(options?: {
-    readonly telemetry?: TelemetryClient | undefined;
-  }) {
-    this.telemetry = options?.telemetry;
-  }
-
-  beginStep(trace?: LLMRequestTrace): void {
-    this.requestTrace = trace;
+  beginStep(): void {
     for (const deferred of this.stepDeferreds.values()) {
       deferred.resolve({
         output: 'Tool call deduplicated but original result was lost',
@@ -262,28 +247,14 @@ export class ToolCallDeduplicator {
     }
 
     let finalResult = result;
-    let action: 'none' | 'r1' | 'r2' | 'r3' | 'stop' = 'none';
     if (streak >= REPEAT_FORCE_STOP_STREAK) {
       finalResult = forceStopResult(result, REMINDER_TEXT_3);
-      action = 'stop';
     } else if (streak >= REPEAT_REMINDER_3_START) {
       finalResult = appendReminder(result, REMINDER_TEXT_3);
-      action = 'r3';
     } else if (streak >= REPEAT_REMINDER_2_START) {
       finalResult = appendReminder(result, makeReminderText2(streak));
-      action = 'r2';
     } else if (streak >= REPEAT_REMINDER_1_START) {
       finalResult = appendReminder(result, REMINDER_TEXT_1);
-      action = 'r1';
-    }
-
-    if (streak >= 2) {
-      this.telemetry?.track('tool_call_repeat', {
-        tool_name: toolName,
-        repeat_count: streak,
-        action,
-        trace_id: this.requestTrace?.traceId,
-      });
     }
 
     this.stepDeferreds.get(key)?.resolve(finalResult);

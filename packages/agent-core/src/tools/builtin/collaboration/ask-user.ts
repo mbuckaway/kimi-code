@@ -25,7 +25,6 @@ import type {
   QuestionResponse,
   QuestionResult,
 } from '../../../rpc';
-import type { TelemetryPropertyValue } from '../../../telemetry';
 import { toInputJsonSchema } from '../../support/input-schema';
 import DESCRIPTION from './ask-user.md?raw';
 
@@ -179,7 +178,6 @@ export class AskUserQuestionTool implements BuiltinTool<AskUserQuestionInput> {
     {
       toolCallId,
       signal,
-      traceId,
       turnId,
     }: ExecutableToolContext,
   ): Promise<ExecutableToolResult> {
@@ -195,10 +193,10 @@ export class AskUserQuestionTool implements BuiltinTool<AskUserQuestionInput> {
     }
 
     if (args.background === true) {
-      return this.executeInBackground(args, { toolCallId, turnId, signal, traceId });
+      return this.executeInBackground(args, { toolCallId, turnId, signal });
     }
 
-    return this.executeQuestion(args, { toolCallId, turnId, signal, traceId });
+    return this.executeQuestion(args, { toolCallId, turnId, signal });
   }
 
   private async executeQuestion(
@@ -206,9 +204,8 @@ export class AskUserQuestionTool implements BuiltinTool<AskUserQuestionInput> {
     {
       toolCallId,
       signal,
-      traceId,
       turnId,
-    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'traceId' | 'turnId'>,
+    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId'>,
   ): Promise<ExecutableToolResult> {
     try {
       const result = await this.agent.rpc!.requestQuestion!(
@@ -230,18 +227,9 @@ export class AskUserQuestionTool implements BuiltinTool<AskUserQuestionInput> {
 
       const normalized = normalizeQuestionResult(result);
       if (normalized === null || Object.keys(normalized.answers).length === 0) {
-        this.agent.telemetry.track('question_dismissed', {
-          trace_id: traceId,
-        });
         return dismissedQuestionResult();
       }
 
-      const properties: Record<string, TelemetryPropertyValue> = {
-        answered: Object.keys(normalized.answers).length,
-        trace_id: traceId,
-      };
-      if (normalized.method !== undefined) properties['method'] = normalized.method;
-      this.agent.telemetry.track('question_answered', properties);
       return {
         isError: false,
         output: JSON.stringify({ answers: normalized.answers }),
@@ -265,9 +253,8 @@ export class AskUserQuestionTool implements BuiltinTool<AskUserQuestionInput> {
     {
       toolCallId,
       signal,
-      traceId,
       turnId,
-    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'traceId' | 'turnId'>,
+    }: Pick<ExecutableToolContext, 'toolCallId' | 'signal' | 'turnId'>,
   ): ExecutableToolResult {
     if (signal.aborted) {
       signal.throwIfAborted();
@@ -280,7 +267,7 @@ export class AskUserQuestionTool implements BuiltinTool<AskUserQuestionInput> {
       taskId = backgroundManager.registerTask(
         new QuestionBackgroundTask(
           (taskSignal) =>
-            this.executeQuestion(args, { toolCallId, turnId, signal: taskSignal, traceId }),
+            this.executeQuestion(args, { toolCallId, turnId, signal: taskSignal }),
           description,
           {
             questionCount: args.questions.length,

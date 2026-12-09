@@ -18,9 +18,7 @@
  *      session cap, byte-length cap);
  *   2. add it to the manager (which writes through to disk on success);
  *   3. report back the post-jitter `nextFireAt` and a human-readable
- *      schedule for the model's benefit;
- *   4. emit `cron_scheduled` telemetry through the manager (the tool
- *      does **not** reach into `manager.agent.telemetry` directly).
+ *      schedule for the model's benefit.
  */
 
 import { z } from 'zod';
@@ -290,11 +288,6 @@ export class CronCreateTool implements BuiltinTool<CronCreateInput> {
               : oneShotJitteredNextCronRunMs(task, ideal);
 
         const humanSchedule = cronToHuman(parsed);
-
-        // Telemetry goes through the manager so the tool stays out of
-        // `manager.agent.telemetry`. CronDelete (P1.6) will use the
-        // symmetric `emitDeleted`.
-        this.manager.emitScheduled(task);
 
         const output: CronCreateOutput = {
           id: task.id,

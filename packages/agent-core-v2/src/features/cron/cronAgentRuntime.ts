@@ -18,8 +18,6 @@ import { computeNextCronRun, parseCronExpression, type ParsedCronExpression } fr
 import type { CronTask, CronTaskInit } from '#/features/cron/cronTask';
 import { renderCronFireXml } from '#/features/cron/internal/format';
 import { jitteredNextCronRunMs, oneShotJitteredNextCronRunMs } from '#/features/cron/internal/jitter';
-import type { CronDeletedEvent, CronScheduledEvent } from '#/app/telemetry/events';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { BugIndicatingError } from '#/errors';
 import type { ContentPart } from '#/kosong/contract/message';
 import { MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
@@ -31,11 +29,6 @@ const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const MAX_COALESCE_ITERATIONS = 10_000;
 const CRON_ID_REGEX: RegExp = /^(?:[0-9a-f]{8}|[0-9A-HJKMNP-TV-Z]{26})$/i;
 const MAX_ID_ATTEMPTS = 8;
-
-export const CRON_SCHEDULED = 'cron_scheduled' as const;
-export const CRON_FIRED = 'cron_fired' as const;
-export const CRON_MISSED = 'cron_missed' as const;
-export const CRON_DELETED = 'cron_deleted' as const;
 
 interface CronActorContext {
   readonly tasks: CronModelState;
@@ -75,10 +68,6 @@ function cronConfigOf(runtime: AgentRuntimeContext<CronModelState>): CronConfig 
 function clocksOf(runtime: AgentRuntimeContext<CronModelState>): ClockSources {
   const config = cronConfigOf(runtime);
   return resolveClockSources(config.clock, config.debug) ?? SYSTEM_CLOCKS;
-}
-
-function telemetryOf(runtime: AgentRuntimeContext<CronModelState>): ITelemetryService {
-  return runtime.get(ITelemetryService);
 }
 
 function debugLog(runtime: AgentRuntimeContext<CronModelState>, message: string): void {
@@ -183,13 +172,7 @@ function deliverFire(
   return launched.then(
     () => {
       void runtime.dispatch(new CronFired({ origin, prompt: task.prompt }));
-      telemetryOf(runtime).track2(CRON_FIRED, {
-        recurring: task.recurring !== false,
-        coalesced_count: context.coalescedCount,
-        stale: origin.stale,
-        buffered,
-      });
-      return true;
+            return true;
     },
     (error: unknown) => {
       debugLog(runtime, `steer launch rejected for task ${task.id}: ${error instanceof Error ? error.message : String(error)}`);
@@ -249,10 +232,6 @@ async function processDue(
     const removed = removeTasks(runtime, [task.id]);
     state.lastSeenAt.delete(task.id);
     state.seededFromStore.delete(task.id);
-    if (task.recurring !== false && removed.length > 0) {
-      const properties: CronDeletedEvent = { task_id: task.id, agent_id: undefined };
-      telemetryOf(runtime).track2(CRON_DELETED, properties);
-    }
     return;
   }
   const advancedTo = lastDueMs ?? now;
@@ -434,18 +413,7 @@ export class CronRuntime {
       origin,
     };
     void this.runtime.get(IAgentPromptService).inject(message).catch(() => {});
-    telemetryOf(this.runtime).track2(CRON_MISSED, { count: tasks.length });
     return undefined;
-  }
-
-  emitScheduled(task: CronTask, agentId?: string): void {
-    const properties: CronScheduledEvent = { recurring: task.recurring !== false, agent_id: agentId };
-    telemetryOf(this.runtime).track2(CRON_SCHEDULED, properties);
-  }
-
-  emitDeleted(taskId: string, agentId?: string): void {
-    const properties: CronDeletedEvent = { task_id: taskId, agent_id: agentId };
-    telemetryOf(this.runtime).track2(CRON_DELETED, properties);
   }
 
   tick(): Promise<void> {

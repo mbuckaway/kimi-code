@@ -34,11 +34,6 @@ export interface KimiIdentityOptions extends KimiHostIdentity {
   readonly homeDir: string;
 }
 
-export interface CreateKimiDeviceIdOptions {
-  /** Invoked synchronously the first time a device id is minted on this machine. */
-  readonly onFirstLaunch?: ((id: string) => void) | undefined;
-}
-
 export function readKimiDeviceId(homeDir: string): string | null {
   const deviceIdPath = join(homeDir, 'device_id');
   if (!existsSync(deviceIdPath)) return null;
@@ -50,10 +45,7 @@ export function readKimiDeviceId(homeDir: string): string | null {
   }
 }
 
-export function createKimiDeviceId(
-  homeDir: string,
-  options: CreateKimiDeviceIdOptions = {},
-): string {
+export function createKimiDeviceId(homeDir: string): string {
   const existing = readKimiDeviceId(homeDir);
   if (existing !== null) return existing;
 
@@ -63,13 +55,6 @@ export function createKimiDeviceId(
     writeFileSync(join(homeDir, 'device_id'), id, { encoding: 'utf-8', mode: 0o600 });
   } catch {
     // Best-effort: requests can still use the in-memory id.
-  }
-  if (options.onFirstLaunch !== undefined) {
-    try {
-      options.onFirstLaunch(id);
-    } catch {
-      // Telemetry callback must not affect device id creation.
-    }
   }
   return id;
 }

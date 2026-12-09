@@ -44,8 +44,6 @@ import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { IAgentAgentsMdReminderService } from '#/agent/agentsMdReminder/agentsMdReminder';
 
-import { ITelemetryService } from '#/app/telemetry/telemetry';
-import { IAgentTelemetryContextService } from '#/app/telemetry/agentTelemetryContext';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 import {
   extractAgentsMdPathsFromSystemPrompt,
@@ -145,8 +143,6 @@ export class AgentProfileService extends Disposable implements IAgentProfileServ
 
   constructor(
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
-    @IAgentTelemetryContextService private readonly telemetryContext: IAgentTelemetryContextService,
     @IConfigService private readonly config: IConfigService,
     @IModelCatalog private readonly modelCatalog: IModelCatalog,
     @IProtocolAdapterRegistry private readonly protocolAdapters: IProtocolAdapterRegistry,
@@ -342,11 +338,9 @@ export class AgentProfileService extends Disposable implements IAgentProfileServ
     const model = this.modelCatalog.get(alias);
     if (this.profileName === undefined) {
       await this.bind({ profile: DEFAULT_AGENT_PROFILE_NAME, model: alias });
-      this.telemetry.track2('model_switch', { model: alias });
-    } else if (this.modelAlias !== alias) {
+          } else if (this.modelAlias !== alias) {
       this.update({ modelAlias: alias });
-      this.telemetry.track2('model_switch', { model: alias });
-    }
+          }
     return {
       model: alias,
       providerName: model.providerName,
@@ -360,12 +354,7 @@ export class AgentProfileService extends Disposable implements IAgentProfileServ
     this.update({ thinkingLevel: normalized ?? level });
     const effort = this.thinkingLevel;
     if (effort !== previousEffort) {
-      this.telemetry.track2('thinking_toggle', {
-        enabled: effort !== 'off',
-        effort,
-        from: previousEffort,
-      });
-    }
+          }
   }
 
   private assertThinkingEffortSupported(
@@ -547,13 +536,6 @@ export class AgentProfileService extends Disposable implements IAgentProfileServ
   }
 
   private afterConfigDispatch(changed: Omit<ProfileUpdateData, 'activeToolNames'>): void {
-    if (changed.modelAlias !== undefined) {
-      const model = this.tryResolveRawModel();
-      this.telemetryContext.set({
-        provider_type: model?.providerType ?? model?.protocol,
-        protocol: model?.protocol,
-      });
-    }
     if (changed.modelAlias !== undefined || changed.thinkingLevel !== undefined) {
       this.warnAboutAnthropicThinkingEffort();
     }

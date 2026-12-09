@@ -4,7 +4,6 @@ import { ILogService } from '#/_base/log/log';
 import { IAgentIdentity } from '#/app/agentIdentity/agentIdentity';
 import { IMcpOAuthService } from '#/app/mcpConfig/oauthService';
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { McpServerConfig } from '#/mcpCore/config-schema';
 import {
   McpConnectionManager,
@@ -49,7 +48,6 @@ export class WorkspaceMcpService extends Disposable implements IWorkspaceMcpServ
     @IWorkspaceMcpConfigService private readonly mcpConfig: IWorkspaceMcpConfigService,
     @IMcpOAuthService oauthService: McpOAuthService,
     @ILogService private readonly log: ILogService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentIdentity private readonly identity: IAgentIdentity,
     @ref(ISessionManager) sessionLifecycle: LiveRef<ISessionManager>,
   ) {
@@ -289,18 +287,10 @@ export class WorkspaceMcpService extends Disposable implements IWorkspaceMcpServ
 
     const connectedCount = entries.filter((entry) => entry.status === 'connected').length;
     if (connectedCount > 0) {
-      this.telemetry.track2('mcp_connected', {
-        server_count: connectedCount,
-        total_count: totalCount,
-      });
-    }
+          }
 
     const failedCount = entries.filter((entry) => entry.status === 'failed').length;
     if (failedCount > 0) {
-      this.telemetry.track2('mcp_failed', {
-        failed_count: failedCount,
-        total_count: totalCount,
-      });
-    }
+          }
   }
 }

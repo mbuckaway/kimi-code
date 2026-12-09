@@ -125,7 +125,6 @@ function makeHost(
     sendNormalUserInput: vi.fn(),
     requestQueuedGoalPromotion: vi.fn(),
     cancelInFlight: vi.fn(),
-    track: vi.fn(),
   } as unknown as SlashCommandHost;
   return { host, session };
 }
@@ -291,7 +290,6 @@ describe('handleGoalCommand', () => {
   it('/goal calls getGoal and does not send input', async () => {
     await handleGoalCommand(host, '');
     expect(session.getGoal).toHaveBeenCalledOnce();
-    expect(host.track).toHaveBeenCalledWith('goal_status', { status: 'none' });
     expect(host.sendNormalUserInput).not.toHaveBeenCalled();
   });
 
@@ -548,7 +546,6 @@ describe('handleGoalCommand', () => {
     expect(appendGoalQueueItem).toHaveBeenCalledWith(session, {
       objective: 'Ship release notes',
     });
-    expect(host.track).toHaveBeenCalledWith('goal_queue_append');
     expect(host.showStatus).not.toHaveBeenCalledWith(
       'Upcoming goal added. It will start after the current goal is complete.',
     );
@@ -631,7 +628,6 @@ describe('handleGoalCommand', () => {
     await handleGoalCommand(host, 'next manage');
 
     expect(readGoalQueue).toHaveBeenCalledWith(session);
-    expect(host.track).toHaveBeenCalledWith('goal_queue_manage');
     expect(host.mountEditorReplacement).toHaveBeenCalledOnce();
     const text = stripAnsi(mountedPicker(host).render(100).join('\n'));
     expect(text).toContain('Upcoming goals');
@@ -698,7 +694,6 @@ describe('handleGoalCommand', () => {
   it('/goal pause calls pauseGoal and does not send input', async () => {
     await handleGoalCommand(host, 'pause');
     expect(session.pauseGoal).toHaveBeenCalledOnce();
-    expect(host.track).toHaveBeenCalledWith('goal_pause');
     expect(host.sendNormalUserInput).not.toHaveBeenCalled();
   });
 
@@ -712,7 +707,6 @@ describe('handleGoalCommand', () => {
   it('/goal resume calls resumeGoal and sends a resume input', async () => {
     await handleGoalCommand(host, 'resume');
     expect(session.resumeGoal).toHaveBeenCalledOnce();
-    expect(host.track).toHaveBeenCalledWith('goal_resume');
     expect(host.showStatus).not.toHaveBeenCalledWith('Goal resumed.');
     expect(host.sendNormalUserInput).toHaveBeenCalledWith('Resume the active goal.');
   });
@@ -720,7 +714,6 @@ describe('handleGoalCommand', () => {
   it('/goal cancel calls cancelGoal and does not send input', async () => {
     await handleGoalCommand(host, 'cancel');
     expect(session.cancelGoal).toHaveBeenCalledOnce();
-    expect(host.track).toHaveBeenCalledWith('goal_cancel');
     expect(host.showNotice).toHaveBeenCalledWith('Goal cancelled.');
     expect(host.showStatus).not.toHaveBeenCalledWith('Goal cancelled.');
     expect(host.sendNormalUserInput).not.toHaveBeenCalled();

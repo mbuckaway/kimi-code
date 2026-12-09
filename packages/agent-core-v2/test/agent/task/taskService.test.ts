@@ -33,7 +33,6 @@ import { AgentStateService } from '#/agent/state/agentStateService';
 import { ISessionContext, makeSessionContext } from '#/session/sessionContext/sessionContext';
 import { IAtomicDocumentStore } from '#/persistence/interface/atomicDocumentStore';
 import { IFileSystemStorageService } from '#/persistence/interface/storage';
-import { ITelemetryService, noopTelemetryService } from '#/app/telemetry/telemetry';
 import { IAgentToolRegistryService } from '#/agent/toolRegistry/toolRegistry';
 import { SubagentTask } from '#/agent/tools/agent/subagent-task';
 import { type WaitForInput } from '#/agent/tools/task/task-wait/task-wait';
@@ -133,9 +132,7 @@ describe('AgentTaskService', () => {
         throw new Error('ITaskService.defer is not used by this test');
       },
     });
-    ix.stub(IAgentContextMemoryService, stubContextMemory());
-    ix.stub(ITelemetryService, { track: () => {}, track2: () => {} });
-    ix.stub(IAgentToolRegistryService, {
+    ix.stub(IAgentContextMemoryService, stubContextMemory());    ix.stub(IAgentToolRegistryService, {
       register: () => toDisposable(() => {}),
     });
     ix.stub(IAgentLoopService, stubLoopWithHooks());
@@ -439,8 +436,8 @@ describe('AgentTaskService', () => {
     const bytes = new InMemoryStorageService();
     const mainSvc = buildAgentIx('main', docs, bytes).get(IAgentTaskService);
     const childSvc = buildAgentIx('child-1', docs, bytes).get(IAgentTaskService);
-    const mainTool = new WaitForTool(mainSvc, noopTelemetryService, stubFlag(true));
-    const childTool = new WaitForTool(childSvc, noopTelemetryService, stubFlag(true));
+    const mainTool = new WaitForTool(mainSvc, stubFlag(true));
+    const childTool = new WaitForTool(childSvc, stubFlag(true));
 
     const leaf = pendingSubagentTask('agent-grandchild', 'leaf work');
     const taskC = childSvc.registerTask(leaf.task);
@@ -489,8 +486,8 @@ describe('AgentTaskService', () => {
     const bytes = new InMemoryStorageService();
     const mainSvc = buildAgentIx('main', docs, bytes).get(IAgentTaskService);
     const childSvc = buildAgentIx('child-1', docs, bytes).get(IAgentTaskService);
-    const mainTool = new WaitForTool(mainSvc, noopTelemetryService, stubFlag(true));
-    const childTool = new WaitForTool(childSvc, noopTelemetryService, stubFlag(true));
+    const mainTool = new WaitForTool(mainSvc, stubFlag(true));
+    const childTool = new WaitForTool(childSvc, stubFlag(true));
 
     const parent = pendingSubagentTask('agent-parent', 'parent work');
     const taskM = mainSvc.registerTask(parent.task);
@@ -762,9 +759,7 @@ describe('AgentTaskService', () => {
         throw new Error('ITaskService.defer is not used by this test');
       },
     });
-    ix.stub(IAgentContextMemoryService, stubContextMemory());
-    ix.stub(ITelemetryService, { track: () => {}, track2: () => {} });
-    ix.stub(IAgentLoopService, stubLoopWithHooks());
+    ix.stub(IAgentContextMemoryService, stubContextMemory());    ix.stub(IAgentLoopService, stubLoopWithHooks());
     ix.stub(IConfigService, {
       get: (() => undefined) as IConfigService['get'],
     });
@@ -819,9 +814,7 @@ describe('AgentTaskService', () => {
         throw new Error('ITaskService.defer is not used by this test');
       },
     });
-    ix.stub(IAgentContextMemoryService, context);
-    ix.stub(ITelemetryService, { track: () => {}, track2: () => {} });
-    ix.stub(IAgentLoopService, stubLoopWithHooks());
+    ix.stub(IAgentContextMemoryService, context);    ix.stub(IAgentLoopService, stubLoopWithHooks());
     ix.stub(IConfigService, {
       get: (() => undefined) as IConfigService['get'],
     });

@@ -83,11 +83,6 @@ async function handleKimiCodeOAuthLogin(
       host.showError(`Authentication successful, but failed to refresh config: ${message}`);
       return;
     }
-    host.track('login', {
-      provider: DEFAULT_OAUTH_PROVIDER_NAME,
-      method: 'oauth',
-      already_logged_in: alreadyLoggedIn,
-    });
     if (alreadyLoggedIn) {
       host.showStatus('Already logged in. Model configuration refreshed.', 'success');
     }
@@ -195,7 +190,6 @@ async function handleOpenPlatformLogin(
   });
 
   await host.authFlow.refreshConfigAfterLogin();
-  host.track('login', { provider: platform.id, method: 'api_key' });
   host.showStatus(`Setup complete: ${platform.name} · ${selection.model.id}`);
 }
 
@@ -256,7 +250,6 @@ export async function handleLogoutCommand(host: SlashCommandHost): Promise<void>
   }
   refreshKimiRegion();
 
-  host.track('logout', { provider: target });
   const label = target === DEFAULT_OAUTH_PROVIDER_NAME ? PRODUCT_NAME : target;
   host.showStatus(`Logged out from ${label}.`);
 }

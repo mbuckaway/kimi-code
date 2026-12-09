@@ -6,8 +6,6 @@ import { ScopeActivation, registerScopedService } from '#/_base/di/scope';
 import { defineState } from '#/state/state';
 import { IBashParserService } from '#/app/bashParser/bashParser';
 import { IBootstrapService } from '#/app/bootstrap/bootstrap';
-import type { AgentsMdReminderShownEvent } from '#/app/telemetry/events';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import type { HostFsChange } from '#/os/interface/hostFsWatch';
 import { IAgentRuntimeService } from '#/agent/runtimeBinding/agentRuntime';
@@ -67,7 +65,6 @@ export class AgentAgentsMdReminderService
     @IAgentRuntimeService private readonly runtime: IAgentRuntimeService,
     @IBootstrapService private readonly bootstrap: IBootstrapService,
     @IBashParserService private readonly bashParser: IBashParserService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
       @IAgentStateService private readonly agentState: IAgentStateService,
     @ISessionInstructionsProvider private readonly instructions: ISessionInstructionsProvider,
@@ -165,13 +162,6 @@ export class AgentAgentsMdReminderService
         this.publishKnown(selfKnown);
         return;
       }
-      const properties: AgentsMdReminderShownEvent = {
-        turn_id: ctx.turnId,
-        tool_name: ctx.toolCall.name,
-        reminded_count: discovered.length,
-        trace_id: ctx.trace?.traceId,
-      };
-      this.telemetry.track2('agents_md_reminder_shown', properties);
       this.reminder().notify(reminderText(discovered), {
         variant: 'agents_md',
       });

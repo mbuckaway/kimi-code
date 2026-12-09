@@ -26,7 +26,6 @@ import { ErrorCodes, Error2, isError2 } from '#/errors';
 import { OrderedHookSlot } from '#/hooks';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
 import { ISessionContext } from '#/session/sessionContext/sessionContext';
 import { ISessionMetadata } from '#/session/sessionMetadata/sessionMetadata';
@@ -194,7 +193,6 @@ export class AgentPromptService implements IAgentPromptService {
     @IAgentToolPolicyService private readonly toolPolicy: IAgentToolPolicyService,
     @IEventDispatcher private readonly dispatcher: IEventDispatcher,
     @IAgentStateService private readonly states: IAgentStateService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @ISessionMetadata private readonly metadata: ISessionMetadata,
     @IEventService private readonly eventService: IEventService,
     @ISessionContext private readonly sessionContext: ISessionContext,
@@ -313,8 +311,7 @@ export class AgentPromptService implements IAgentPromptService {
   }
 
   async submitSteer(payload: SteerPayload): Promise<PromptLaunchResult | undefined> {
-    this.telemetry.track2('input_steer', { parts: payload.input.length });
-    await this.updatePromptMetadata(promptMetadataTextFromContentParts(payload.input));
+        await this.updatePromptMetadata(promptMetadataTextFromContentParts(payload.input));
     const queued = await this.enqueue({ message: {
       role: 'user',
       content: [...payload.input],

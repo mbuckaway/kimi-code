@@ -395,7 +395,7 @@ describe('Permission auto mode', () => {
     ['auto', 'auto-mode-approve'],
     ['yolo', 'yolo-mode-approve'],
   ] as const)('tracks %s mode bypass through %s', async (mode, policyName) => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.setMode(mode);
@@ -403,16 +403,10 @@ describe('Permission auto mode', () => {
     await expect(manager.beforeToolCall(hookContext({ id: 'call_1' }))).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith('permission_policy_decision', {
-      policy_name: policyName,
-      tool_name: 'Bash',
-      permission_mode: mode,
-      decision: 'approve',
-    });
   });
 
   it('tracks plan-mode Bash bypass in auto mode through auto-mode-approve', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({
         decision: 'approved',
       }),
@@ -423,18 +417,12 @@ describe('Permission auto mode', () => {
     await expect(manager.beforeToolCall(hookContext({ id: 'call_plan_bash' }))).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith('permission_policy_decision', {
-      policy_name: 'auto-mode-approve',
-      tool_name: 'Bash',
-      permission_mode: 'auto',
-      decision: 'approve',
-    });
   });
 
   it.each(['auto', 'yolo'] as const)(
     'tracks mode policy for default-allowed tools in %s mode',
     async (mode) => {
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+      const { manager, requestApproval } = makePermissionManager(async () => ({
         decision: 'approved',
       }));
       manager.setMode(mode);
@@ -450,15 +438,6 @@ describe('Permission auto mode', () => {
       ).resolves.toBeUndefined();
 
       expect(requestApproval).not.toHaveBeenCalled();
-      expect(telemetryTrack).toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({
-          policy_name: mode === 'auto' ? 'auto-mode-approve' : 'yolo-mode-approve',
-          tool_name: 'Read',
-          permission_mode: mode,
-          decision: 'approve',
-        }),
-      );
     },
   );
 
@@ -468,7 +447,7 @@ describe('Permission auto mode', () => {
   ] as const)(
     'requests approval in manual mode for %s outside the cwd',
     async (toolName, args, operation, action) => {
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+      const { manager, requestApproval } = makePermissionManager(async () => ({
         decision: 'approved',
       }));
       manager.setMode('manual');
@@ -489,15 +468,6 @@ describe('Permission auto mode', () => {
         }),
         expect.any(Object),
       );
-      expect(telemetryTrack).toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({
-          policy_name: 'fallback-ask',
-          tool_name: toolName,
-          permission_mode: 'manual',
-          decision: 'ask',
-        }),
-      );
     },
   );
 
@@ -505,7 +475,7 @@ describe('Permission auto mode', () => {
     ['Write', { path: '/tmp/notes.md', content: 'x' }],
     ['Edit', { path: '/tmp/notes.md', old_string: 'a', new_string: 'b' }],
   ] as const)('approves %s outside the cwd in yolo mode', async (toolName, args) => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.setMode('yolo');
@@ -515,15 +485,6 @@ describe('Permission auto mode', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'yolo-mode-approve',
-        tool_name: toolName,
-        permission_mode: 'yolo',
-        decision: 'approve',
-      }),
-    );
   });
 
   it.each(
@@ -556,7 +517,7 @@ describe('Permission auto mode', () => {
     ['Write', { path: '/tmp/notes.md', content: 'x' }],
     ['Edit', { path: '/tmp/notes.md', old_string: 'a', new_string: 'b' }],
   ] as const)('approves %s outside the cwd in auto mode', async (toolName, args) => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.setMode('auto');
@@ -566,15 +527,6 @@ describe('Permission auto mode', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'auto-mode-approve',
-        tool_name: toolName,
-        permission_mode: 'auto',
-        decision: 'approve',
-      }),
-    );
   });
 
   it.each([
@@ -600,7 +552,7 @@ describe('Permission auto mode', () => {
   );
 
   it('approves Grep search outside the cwd in auto mode', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.setMode('auto');
@@ -616,13 +568,6 @@ describe('Permission auto mode', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'auto-mode-approve',
-        tool_name: 'Grep',
-      }),
-    );
   });
 
   it('keeps explicit deny rules higher priority than yolo outside-workspace approval', async () => {
@@ -653,7 +598,7 @@ describe('Permission auto mode', () => {
   });
 
   it('keeps ask rules higher priority than matching allow rules', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.rules.push(
@@ -678,24 +623,10 @@ describe('Permission auto mode', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'user-configured-ask',
-        tool_name: 'Bash',
-        decision: 'ask',
-      }),
-    );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'user-configured-allow',
-      }),
-    );
   });
 
   it('reuses approve-for-session even when an ask rule still matches the call', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
       scope: 'session',
       selectedLabel: 'Approve for this session',
@@ -716,14 +647,6 @@ describe('Permission auto mode', () => {
     await expect(call()).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'session-approval-history',
-        tool_name: 'Bash',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('approves repeated outside-workspace writes in yolo mode without session approval', async () => {
@@ -859,7 +782,7 @@ describe('PreToolUse permission policy', () => {
       block: true,
       reason: 'blocked by hook',
     }));
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { hooks: { triggerBlock } as unknown as Agent['hooks'] },
     );
@@ -880,12 +803,6 @@ describe('PreToolUse permission policy', () => {
         toolCallId: 'call_hook_block',
       },
     });
-    expect(telemetryTrack).toHaveBeenCalledWith('permission_policy_decision', {
-      policy_name: 'pre-tool-call-hook',
-      tool_name: 'Bash',
-      permission_mode: 'manual',
-      decision: 'deny',
-    });
   });
 
   it.each(['auto', 'yolo'] as const)('runs before %s mode bypass', async (mode) => {
@@ -893,7 +810,7 @@ describe('PreToolUse permission policy', () => {
       block: true,
       reason: `${mode} hook block`,
     }));
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { hooks: { triggerBlock } as unknown as Agent['hooks'] },
     );
@@ -906,19 +823,11 @@ describe('PreToolUse permission policy', () => {
       });
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'pre-tool-call-hook',
-        permission_mode: mode,
-        decision: 'deny',
-      }),
-    );
   });
 
   it('continues through later policies when the hook does not block', async () => {
     const triggerBlock = vi.fn(async () => undefined);
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { hooks: { triggerBlock } as unknown as Agent['hooks'] },
     );
@@ -927,14 +836,6 @@ describe('PreToolUse permission policy', () => {
       .toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        tool_name: 'Bash',
-        decision: 'ask',
-      }),
-    );
   });
 
   it('passes an empty hook input object for non-plain arguments', async () => {
@@ -984,7 +885,7 @@ describe('Default tool approve policy', () => {
     ['AskUserQuestion', { questions: [] }],
     ['Skill', { name: 'test-skill' }],
   ] as const)('approves %s in manual mode without requesting approval', async (toolName, args) => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
 
@@ -999,15 +900,6 @@ describe('Default tool approve policy', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'default-tool-approve',
-        tool_name: toolName,
-        permission_mode: 'manual',
-        decision: 'approve',
-      }),
-    );
   });
 
   it.each([
@@ -1016,7 +908,7 @@ describe('Default tool approve policy', () => {
     ['Edit', { path: '/workspace/a.ts', old_string: 'a', new_string: 'b' }],
     ['Custom', { value: 1 }],
   ] as const)('does not default-approve %s', async (toolName, args) => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
 
@@ -1031,14 +923,10 @@ describe('Default tool approve policy', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'default-tool-approve' }),
-    );
   });
 
   it('keeps auto-mode AskUserQuestion deny above default approval', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.setMode('auto');
@@ -1057,14 +945,6 @@ describe('Default tool approve policy', () => {
     });
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'auto-mode-ask-user-question-deny',
-        tool_name: 'AskUserQuestion',
-        decision: 'deny',
-      }),
-    );
   });
 });
 
@@ -1259,7 +1139,7 @@ describe('User-configured permission policies', () => {
   });
 
   it('continues past malformed user rule patterns', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.rules.push({
@@ -1273,13 +1153,6 @@ describe('User-configured permission policies', () => {
       .toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        decision: 'ask',
-      }),
-    );
   });
 
   it('uses the first matching deny rule in effective order', async () => {
@@ -1330,8 +1203,8 @@ describe('User-configured permission policies', () => {
       });
   });
 
-  it('requests approval for argument-aware ask rules and records non-sensitive match telemetry', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+  it('requests approval for argument-aware ask rules and records a non-sensitive match', async () => {
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.rules.push({
@@ -1350,19 +1223,10 @@ describe('User-configured permission policies', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'user-configured-ask',
-        rule_decision: 'ask',
-        has_rule_args: true,
-        match_strategy: 'matches_rule',
-      }),
-    );
   });
 
   it('lets non-matching ask rules fall through to matching allow rules', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.rules.push(
@@ -1388,19 +1252,10 @@ describe('User-configured permission policies', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'user-configured-allow',
-        rule_decision: 'allow',
-        has_rule_args: true,
-        match_strategy: 'matches_rule',
-      }),
-    );
   });
 
   it('falls back to approval when an allow rule argument does not match', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.rules.push({
@@ -1419,18 +1274,12 @@ describe('User-configured permission policies', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-      }),
-    );
   });
 
   it.each(['turn-override', 'project', 'user'] as const)(
     'matches %s scoped user-configured rules',
     async (scope) => {
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+      const { manager, requestApproval } = makePermissionManager(async () => ({
         decision: 'approved',
       }));
       manager.rules.push({
@@ -1443,20 +1292,13 @@ describe('User-configured permission policies', () => {
         .toBeUndefined();
 
       expect(requestApproval).not.toHaveBeenCalled();
-      expect(telemetryTrack).toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({
-          policy_name: 'user-configured-allow',
-          rule_decision: 'allow',
-        }),
-      );
     },
   );
 });
 
 describe('Plan mode tool approve policy', () => {
   it('approves EnterPlanMode in manual mode without requesting approval', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
 
@@ -1471,21 +1313,13 @@ describe('Plan mode tool approve policy', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'plan-mode-tool-approve',
-        tool_name: 'EnterPlanMode',
-        decision: 'approve',
-      }),
-    );
   });
 
   it.each(['Write', 'Edit'] as const)(
     'approves %s when it only writes the active plan file',
     async (toolName) => {
       const planFilePath = '/workspace/.kimi/plans/current.md';
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+      const { manager, requestApproval } = makePermissionManager(
         async () => ({ decision: 'approved' }),
         { planModeActive: true, planFilePath },
       );
@@ -1505,21 +1339,13 @@ describe('Plan mode tool approve policy', () => {
       ).resolves.toBeUndefined();
 
       expect(requestApproval).not.toHaveBeenCalled();
-      expect(telemetryTrack).toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({
-          policy_name: 'plan-mode-tool-approve',
-          tool_name: toolName,
-          decision: 'approve',
-        }),
-      );
     },
   );
 
   it('denies active plan-mode writes that have no file write access', async () => {
     const planFilePath = '/workspace/.kimi/plans/current.md';
     const args = { path: planFilePath, content: '# Plan' };
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { planModeActive: true, planFilePath },
     );
@@ -1542,18 +1368,10 @@ describe('Plan mode tool approve policy', () => {
     });
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'plan-mode-guard-deny',
-        tool_name: 'Write',
-        decision: 'deny',
-      }),
-    );
   });
 
   it('approves ExitPlanMode directly when plan mode is inactive', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
 
@@ -1569,18 +1387,10 @@ describe('Plan mode tool approve policy', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'plan-mode-tool-approve',
-        tool_name: 'ExitPlanMode',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('approves ExitPlanMode while active when there is no plan review display', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { planModeActive: true, planFilePath: '/tmp/plan.md' },
     );
@@ -1601,18 +1411,10 @@ describe('Plan mode tool approve policy', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'plan-mode-tool-approve',
-        tool_name: 'ExitPlanMode',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('approves ExitPlanMode while active when the plan review is blank', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { planModeActive: true, planFilePath: '/tmp/plan.md' },
     );
@@ -1629,18 +1431,10 @@ describe('Plan mode tool approve policy', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'plan-mode-tool-approve',
-        tool_name: 'ExitPlanMode',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('defers non-empty plan reviews to the review approval policy', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { planModeActive: true, planFilePath: '/tmp/plan.md' },
     );
@@ -1662,14 +1456,6 @@ describe('Plan mode tool approve policy', () => {
     });
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'exit-plan-mode-review-ask',
-        tool_name: 'ExitPlanMode',
-        decision: 'ask',
-      }),
-    );
   });
 });
 
@@ -1991,7 +1777,7 @@ describe('ExitPlanMode permission policy', () => {
   });
 
   it('does not force a selected-approach prefix for labels that are not in the options', async () => {
-    const { manager, telemetryTrack } = makePlanPermissionManager({
+    const { manager } = makePlanPermissionManager({
       mode: 'manual',
       plan: '# Draft Plan',
       approval: { decision: 'approved', selectedLabel: 'Approach C' },
@@ -2011,10 +1797,6 @@ describe('ExitPlanMode permission policy', () => {
     );
 
     expect(result?.syntheticResult?.output).not.toContain('Selected approach:');
-    expect(telemetryTrack).toHaveBeenCalledWith('plan_resolved', {
-      outcome: 'approved',
-      chosen_option: 'Approach C',
-    });
   });
 
   it('returns the exit failure when reject-and-exit cannot leave plan mode', async () => {
@@ -2045,7 +1827,7 @@ describe('ExitPlanMode permission policy', () => {
   });
 
   it('tracks approval transport errors before rethrowing', async () => {
-    const { manager, telemetryTrack } = makePlanPermissionManager({
+    const { manager } = makePlanPermissionManager({
       mode: 'manual',
       plan: '# Draft Plan',
       approvalError: new Error('approval transport closed'),
@@ -2061,36 +1843,22 @@ describe('ExitPlanMode permission policy', () => {
         }),
       ),
     ).rejects.toThrow('approval transport closed');
-
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_approval_result',
-      expect.objectContaining({
-        policy_name: 'exit-plan-mode-review-ask',
-        tool_name: 'ExitPlanMode',
-        result: 'error',
-      }),
-    );
   });
 
   it('attaches the request trace id to permission_approval_result', async () => {
-    const { manager, telemetryTrack } = makePermissionManager(
+    const { manager } = makePermissionManager(
       async () => ({ decision: 'approved' }),
     );
 
     await expect(
       manager.beforeToolCall(hookContext({ id: 'call_traced', traceId: 'trace-perm-1' })),
     ).resolves.toBeUndefined();
-
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_approval_result',
-      expect.objectContaining({ result: 'approved', trace_id: 'trace-perm-1' }),
-    );
   });
 });
 
 describe('Agent-local approve for session', () => {
   it('turns approved session-scoped responses into an agent-local runtime rule cache', async () => {
-    const { manager, record, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, record, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
       scope: 'session',
       selectedLabel: 'Approve for this session',
@@ -2101,27 +1869,6 @@ describe('Agent-local approve for session', () => {
     await expect(manager.beforeToolCall(hookContext({ id: 'call_1' }))).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenNthCalledWith(
-      1,
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        tool_name: 'Bash',
-        permission_mode: 'manual',
-        decision: 'ask',
-      }),
-    );
-    expect(telemetryTrack).toHaveBeenNthCalledWith(
-      2,
-      'permission_approval_result',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        tool_name: 'Bash',
-        permission_mode: 'manual',
-        result: 'approved_for_session',
-        session_cache_written: true,
-      }),
-    );
     expect(record).toHaveBeenCalledWith({
       type: 'permission.record_approval_result',
       turnId: 0,
@@ -2148,15 +1895,6 @@ describe('Agent-local approve for session', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenNthCalledWith(
-      3,
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'session-approval-history',
-        tool_name: 'Bash',
-        decision: 'approve',
-      }),
-    );
 
     await expect(
       manager.beforeToolCall(
@@ -2293,7 +2031,7 @@ describe('Agent-local approve for session', () => {
   });
 
   it('continues across non-matching and malformed session approval patterns', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.recordApprovalResult({
@@ -2325,20 +2063,10 @@ describe('Agent-local approve for session', () => {
       .toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'session-approval-history',
-        tool_name: 'Bash',
-        decision: 'approve',
-        has_rule_args: true,
-        match_strategy: 'matches_rule',
-      }),
-    );
   });
 
   it('does not reuse a session approval whose tool name does not match', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager, requestApproval } = makePermissionManager(async () => ({
       decision: 'approved',
     }));
     manager.recordApprovalResult({
@@ -2354,13 +2082,6 @@ describe('Agent-local approve for session', () => {
       .toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        tool_name: 'Bash',
-      }),
-    );
   });
 
   it('replays session approval wire events into agent permission state', () => {
@@ -2415,7 +2136,7 @@ describe('Agent-local approve for session', () => {
   });
 });
 
-describe('Approval telemetry', () => {
+describe('Approval flow', () => {
   it('fires observer hooks while waiting for user approval', async () => {
     const triggerBlock = vi.fn(async () => undefined);
     const fireAndForgetTrigger = vi.fn(async () => []);
@@ -2493,7 +2214,7 @@ describe('Approval telemetry', () => {
   });
 
   it('tracks cancelled approval requests', async () => {
-    const { manager, telemetryTrack } = makePermissionManager(async () => ({
+    const { manager } = makePermissionManager(async () => ({
       decision: 'cancelled',
       feedback: 'request closed',
     }));
@@ -2502,27 +2223,6 @@ describe('Approval telemetry', () => {
       block: true,
       reason: expect.stringContaining('approval request was cancelled'),
     });
-
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        tool_name: 'Bash',
-        permission_mode: 'manual',
-        decision: 'ask',
-      }),
-    );
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_approval_result',
-      expect.objectContaining({
-        policy_name: 'fallback-ask',
-        tool_name: 'Bash',
-        permission_mode: 'manual',
-        result: 'cancelled',
-        has_feedback: true,
-        session_cache_written: false,
-      }),
-    );
   });
 });
 
@@ -2599,7 +2299,7 @@ describe('Default git CWD Write/Edit permission', () => {
 
   it('still requests approval for Bash inside a git cwd in manual mode', async () => {
     const { kaos, stat } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2614,10 +2314,6 @@ describe('Default git CWD Write/Edit permission', () => {
       }),
       expect.any(Object),
     );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
     expect(stat).not.toHaveBeenCalled();
   });
 
@@ -2626,7 +2322,7 @@ describe('Default git CWD Write/Edit permission', () => {
       markerPath: '/extra/.git',
       statModes: { '/extra': DIR_MODE },
     });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { cwd: '/extra', kaos, additionalDirs: ['/extra'] },
     );
@@ -2647,16 +2343,12 @@ describe('Default git CWD Write/Edit permission', () => {
       }),
       expect.any(Object),
     );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
     expect(stat).not.toHaveBeenCalled();
   });
 
   it('bypasses approval for Write to a relative path inside a git cwd', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2666,20 +2358,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-cwd-write-approve',
-        tool_name: 'Write',
-        permission_mode: 'manual',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('bypasses approval for Edit on an absolute path inside the git cwd', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2691,15 +2374,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-cwd-write-approve',
-        tool_name: 'Edit',
-        permission_mode: 'manual',
-        decision: 'approve',
-      }),
-    );
   });
 
   it.each([
@@ -2707,7 +2381,7 @@ describe('Default git CWD Write/Edit permission', () => {
     ['Edit', { path: '/extra/src/a.ts', old_string: 'A', new_string: 'B' }],
   ] as const)('approves %s on an additionalDir path in manual mode', async (toolName, args) => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos, additionalDirs: ['/extra'] },
     );
@@ -2723,19 +2397,10 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-cwd-write-approve',
-        tool_name: toolName,
-        permission_mode: 'manual',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('still requests approval when cwd is not inside a git work tree', async () => {
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos: nonGitKaos() },
     );
@@ -2745,10 +2410,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('rechecks missing git marker checks across repeated Write/Edit calls in the same cwd', async () => {
@@ -2810,7 +2471,7 @@ describe('Default git CWD Write/Edit permission', () => {
 
   it('still requests approval for a shared-prefix path outside additionalDirs', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos, additionalDirs: ['/extra'] },
     );
@@ -2820,19 +2481,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'fallback-ask' }),
-    );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('still requests approval for a path inside the git root but outside the cwd', async () => {
     const { kaos } = gitKaos({ markerPath: '/a/.git' });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { cwd: '/a/b/c', kaos },
     );
@@ -2842,17 +2495,13 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it.each(['.git/config', '.git/hooks/pre-commit'])(
     'still requests approval for git control file %s',
     async (path) => {
       const { kaos } = gitKaos();
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+      const { manager, requestApproval } = makePermissionManager(
         async () => ({ decision: 'approved' }),
         { kaos },
       );
@@ -2861,16 +2510,12 @@ describe('Default git CWD Write/Edit permission', () => {
         .toBeUndefined();
 
       expect(requestApproval).toHaveBeenCalledTimes(1);
-      expect(telemetryTrack).not.toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-      );
     },
   );
 
   it('still requests approval for a git control file inside an additionalDir', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos, additionalDirs: ['/extra'] },
     );
@@ -2880,25 +2525,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-control-path-access-ask',
-        tool_name: 'Write',
-        permission_mode: 'manual',
-        decision: 'ask',
-        git_control_path: true,
-      }),
-    );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('still requests approval for case-variant git control files', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2908,10 +2539,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('still requests approval for a linked-worktree gitdir inside cwd', async () => {
@@ -2923,7 +2550,7 @@ describe('Default git CWD Write/Edit permission', () => {
         throw notFound(path);
       }),
     });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2933,15 +2560,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not ask for ordinary file access when a git marker exists', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2957,15 +2580,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'default-tool-approve' }),
-    );
   });
 
   it('asks before accessing the .git marker path itself', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -2981,20 +2600,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-control-path-access-ask',
-        tool_name: 'Read',
-        decision: 'ask',
-        git_control_path: true,
-      }),
-    );
   });
 
   it('does not check git control paths when cwd is empty', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { cwd: '', kaos },
     );
@@ -3010,16 +2620,12 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'default-tool-approve' }),
-    );
   });
 
   it('detects Win32 .git path components case-insensitively', async () => {
     const kaos = createFakeKaos({ pathClass: () => 'win32' });
     const args = { path: 'C:\\repo\\.GIT\\config' };
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { cwd: 'C:\\repo', kaos },
     );
@@ -3039,13 +2645,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-control-path-access-ask',
-        git_control_path: true,
-      }),
-    );
   });
 
   it.each([
@@ -3076,7 +2675,7 @@ describe('Default git CWD Write/Edit permission', () => {
         if (path === '/workspace/.git') return 'gitdir: .gitdir\n';
         throw notFound(path);
       });
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+      const { manager, requestApproval } = makePermissionManager(
         async () => ({ decision: 'approved' }),
         { kaos: createFakeKaos({ stat, readText }) },
       );
@@ -3092,15 +2691,6 @@ describe('Default git CWD Write/Edit permission', () => {
       ).resolves.toBeUndefined();
 
       expect(requestApproval).toHaveBeenCalledTimes(1);
-      expect(telemetryTrack).toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({
-          policy_name: 'git-control-path-access-ask',
-          tool_name: toolName,
-          permission_mode: 'manual',
-          decision: 'ask',
-        }),
-      );
     },
   );
 
@@ -3108,7 +2698,7 @@ describe('Default git CWD Write/Edit permission', () => {
     const { kaos } = gitKaos({
       statModes: { '/workspace/out': SYMLINK_MODE },
     });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3118,17 +2708,13 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('bypasses approval for a lexical target inside git cwd without resolving target symlinks', async () => {
     const { kaos } = gitKaos({
       statModes: { '/workspace/link.txt': SYMLINK_MODE },
     });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3138,10 +2724,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('still requests approval for a sensitive file inside the git cwd', async () => {
@@ -3160,7 +2742,7 @@ describe('Default git CWD Write/Edit permission', () => {
 
   it('still requests approval for a sensitive file inside an additionalDir', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos, additionalDirs: ['/extra'] },
     );
@@ -3170,20 +2752,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'sensitive-file-access-ask',
-        tool_name: 'Write',
-        permission_mode: 'manual',
-        decision: 'ask',
-        sensitive_path: true,
-      }),
-    );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it.each(['.env.local', '.aws/credentials'])(
@@ -3192,7 +2760,7 @@ describe('Default git CWD Write/Edit permission', () => {
       const { kaos } = gitKaos({
         statModes: path.includes('/') ? { '/workspace/.aws': DIR_MODE } : {},
       });
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+      const { manager, requestApproval } = makePermissionManager(
         async () => ({ decision: 'approved' }),
         { kaos },
       );
@@ -3201,10 +2769,6 @@ describe('Default git CWD Write/Edit permission', () => {
         .toBeUndefined();
 
       expect(requestApproval).toHaveBeenCalledTimes(1);
-      expect(telemetryTrack).not.toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-      );
     },
   );
 
@@ -3214,7 +2778,7 @@ describe('Default git CWD Write/Edit permission', () => {
       const { kaos } = gitKaos({
         statModes: path.includes('/') ? { '/workspace/src': DIR_MODE } : {},
       });
-      const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+      const { manager, requestApproval } = makePermissionManager(
         async () => ({ decision: 'approved' }),
         { kaos },
       );
@@ -3223,20 +2787,12 @@ describe('Default git CWD Write/Edit permission', () => {
         .toBeUndefined();
 
       expect(requestApproval).not.toHaveBeenCalled();
-      expect(telemetryTrack).not.toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({ policy_name: 'sensitive-file-access-ask' }),
-      );
-      expect(telemetryTrack).toHaveBeenCalledWith(
-        'permission_policy_decision',
-        expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-      );
     },
   );
 
   it('requests approval for sensitive read access before default approval', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3252,21 +2808,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'sensitive-file-access-ask',
-        tool_name: 'Read',
-        decision: 'ask',
-        file_access_operation: 'read',
-        sensitive_path: true,
-      }),
-    );
   });
 
   it('detects sensitive Win32 paths case-insensitively', async () => {
     const kaos = createFakeKaos({ pathClass: () => 'win32' });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { cwd: 'C:\\repo', kaos },
     );
@@ -3282,18 +2828,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'sensitive-file-access-ask',
-        sensitive_path: true,
-      }),
-    );
   });
 
   it('bypasses approval for new files when SSH Kaos reports numeric no-such-file', async () => {
     const { kaos } = gitKaos({ missingError: sshNotFound });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3303,20 +2842,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'git-cwd-write-approve',
-        tool_name: 'Write',
-        permission_mode: 'manual',
-        decision: 'approve',
-      }),
-    );
   });
 
   it('lets an explicit `ask` rule keep the approval prompt for Write', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3332,15 +2862,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
-  it('lets an explicit `allow` rule take the original allow path without git cwd approval telemetry', async () => {
+  it('lets an explicit `allow` rule take the original allow path without git cwd approval', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3355,15 +2881,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('keeps explicit `deny` rules higher priority than the bypass', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3382,15 +2904,11 @@ describe('Default git CWD Write/Edit permission', () => {
     });
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not fire in auto mode because auto-mode-approve takes over', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3401,19 +2919,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({
-        policy_name: 'auto-mode-approve',
-        tool_name: 'Write',
-        permission_mode: 'auto',
-        decision: 'approve',
-      }),
-    );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not fire on Windows path semantics (Windows stMode unverified)', async () => {
@@ -3425,7 +2930,7 @@ describe('Default git CWD Write/Edit permission', () => {
           : Promise.reject(new Error('ENOENT')),
       );
     const kaos = createFakeKaos({ stat, pathClass: () => 'win32' });
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3435,15 +2940,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not approve when cwd is empty', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { cwd: '', kaos },
     );
@@ -3453,16 +2954,12 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not approve Write when execution has no write file access', async () => {
     const { kaos } = gitKaos();
     const args = { path: 'src/a.ts', content: 'x' };
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3482,16 +2979,12 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('approves multiple write accesses when all are inside the git cwd', async () => {
     const { kaos } = gitKaos();
     const args = { path: 'src/a.ts', content: 'x' };
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3514,16 +3007,12 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).not.toHaveBeenCalled();
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not approve when any write access is outside the cwd', async () => {
     const { kaos } = gitKaos();
     const args = { path: 'src/a.ts', content: 'x' };
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3546,19 +3035,11 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'fallback-ask' }),
-    );
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('does not approve non-Write/Edit tools even if they report write access', async () => {
     const { kaos } = gitKaos();
-    const { manager, requestApproval, telemetryTrack } = makePermissionManager(
+    const { manager, requestApproval } = makePermissionManager(
       async () => ({ decision: 'approved' }),
       { kaos },
     );
@@ -3578,10 +3059,6 @@ describe('Default git CWD Write/Edit permission', () => {
     ).resolves.toBeUndefined();
 
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(telemetryTrack).not.toHaveBeenCalledWith(
-      'permission_policy_decision',
-      expect.objectContaining({ policy_name: 'git-cwd-write-approve' }),
-    );
   });
 
   it('rechecks git marker hits across repeated Write/Edit calls in the same cwd', async () => {
@@ -4008,12 +3485,10 @@ function makePermissionManager(
   manager: PermissionManager;
   record: ReturnType<typeof vi.fn>;
   requestApproval: ReturnType<typeof vi.fn>;
-  telemetryTrack: ReturnType<typeof vi.fn>;
 } {
   let manager!: PermissionManager;
   const requestApproval = vi.fn(handleApproval);
   const record = vi.fn();
-  const telemetryTrack = vi.fn();
   const agent = {
     type: options.agentType ?? 'main',
     config: { cwd: options.cwd ?? '/workspace' },
@@ -4024,7 +3499,6 @@ function makePermissionManager(
     replayBuilder: { push: vi.fn() },
     rpc: options.approvalRpc === false ? undefined : { requestApproval },
     hooks: options.hooks,
-    telemetry: { track: telemetryTrack },
     planMode: {
       get isActive() {
         return options.planModeActive ?? false;
@@ -4043,7 +3517,7 @@ function makePermissionManager(
   } as unknown as Agent;
   manager = new PermissionManager(agent, options);
   Object.assign(agent, { permission: manager });
-  return { manager, record, requestApproval, telemetryTrack };
+  return { manager, record, requestApproval };
 }
 
 function makePlanPermissionManager(input: {
@@ -4057,7 +3531,6 @@ function makePlanPermissionManager(input: {
   record: ReturnType<typeof vi.fn>;
   requestApproval: ReturnType<typeof vi.fn>;
   exit: ReturnType<typeof vi.fn>;
-  telemetryTrack: ReturnType<typeof vi.fn>;
 } {
   const requestApproval = vi.fn(async () => {
     if (input.approvalError !== undefined) throw input.approvalError;
@@ -4065,7 +3538,6 @@ function makePlanPermissionManager(input: {
   });
   const record = vi.fn();
   const exit = vi.fn();
-  const telemetryTrack = vi.fn();
   const path = input.path ?? '/tmp/plan.md';
   const agent = {
     type: 'main',
@@ -4076,7 +3548,6 @@ function makePlanPermissionManager(input: {
     replayBuilder: { push: vi.fn() },
     rpc: { requestApproval },
     log: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
-    telemetry: { track: telemetryTrack },
     turn: { traceIdForTurn: () => undefined },
     planMode: {
       get isActive() {
@@ -4103,7 +3574,7 @@ function makePlanPermissionManager(input: {
   const manager = new PermissionManager(agent);
   Object.assign(agent, { permission: manager });
   manager.mode = input.mode;
-  return { manager, record, requestApproval, exit, telemetryTrack };
+  return { manager, record, requestApproval, exit };
 }
 
 function hookContext(input: {

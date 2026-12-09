@@ -60,9 +60,8 @@ import type { SubagentTaskInfo } from '#/agent/tools/agent/subagent-task';
 import { IWaitForTool } from '#/agent/tools/task/task-wait/task-wait';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { executeTool } from '../../../tools/fixtures/execute-tool';
-import { recordingTelemetry, type TelemetryRecord } from '../../../app/telemetry/stubs';
 import { stubFlag } from '../../../app/flag/stubs';
-import { agentService, createTestAgent, telemetryServices } from '../../../harness';
+import { agentService, createTestAgent } from '../../../harness';
 import { stubLoopWithHooks } from '../../loop/stubs';
 
 const signal = new AbortController().signal;
@@ -804,17 +803,8 @@ describe('TaskStopTool', () => {
 });
 
 describe('WaitForTool', () => {
-  function waitTelemetry(): { records: TelemetryRecord[]; telemetry: ReturnType<typeof recordingTelemetry> } {
-    const records: TelemetryRecord[] = [];
-    return { records, telemetry: recordingTelemetry(records) };
-  }
-
-  function lastEvent(records: TelemetryRecord[]): TelemetryRecord | undefined {
-    return records.findLast((record) => record.event === 'wait_for_completed');
-  }
-
   it('has name and accepts the current schema', () => {
-    const tool = new WaitForTool(new FakeTaskService(), recordingTelemetry([]), stubFlag(true));
+    const tool = new WaitForTool(new FakeTaskService(), stubFlag(true));
 
     expect(tool.name).toBe('WaitFor');
     expect(WaitForInputSchema.safeParse({ timeout: 60 }).success).toBe(true);
@@ -837,26 +827,18 @@ describe('WaitForTool', () => {
   });
 
   it('returns error and tracks task_not_found for an unknown task_id', async () => {
-    const { records, telemetry } = waitTelemetry();
     const result = await executeTool(
-      new WaitForTool(new FakeTaskService(), telemetry, stubFlag(true)),
+      new WaitForTool(new FakeTaskService(), stubFlag(true)),
       context('wait_unknown', { timeout: 10, task_id: 'bash-unknown0' }),
     );
 
     expect(result.isError).toBe(true);
-    expect(outputString(result)).toContain('Task not found: bash-unknown0');
-    expect(lastEvent(records)?.properties).toMatchObject({
-      outcome: 'task_not_found',
-      timeout_ms: 10_000,
-      has_task_id: true,
-      extra_completed_count: 0,
-    });
-  });
+    expect(outputString(result)).toContain('Task not found: bash-unknown0');  });
 
   it('returns immediately without waiting when no background tasks are running', async () => {
     const tasks = new FakeTaskService();
     const result = await executeTool(
-      new WaitForTool(tasks, recordingTelemetry([]), stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_none', { timeout: 10 }),
     );
     const output = outputString(result);
@@ -880,9 +862,8 @@ describe('WaitForTool', () => {
       outputSnapshot('DONE-OUTPUT\n'),
     );
 
-    const { records, telemetry } = waitTelemetry();
     const result = await executeTool(
-      new WaitForTool(tasks, telemetry, stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_done', { timeout: 10, task_id: taskId }),
     );
     const output = outputString(result);
@@ -892,13 +873,7 @@ describe('WaitForTool', () => {
     expect(output).toContain('status: completed');
     expect(output).toContain('[finished]');
     expect(output).toContain('[output]\nDONE-OUTPUT');
-    expect(tasks.waitDeliveries).toEqual([[{ taskId, status: 'completed' }]]);
-    expect(lastEvent(records)?.properties).toMatchObject({
-      outcome: 'completed',
-      has_task_id: true,
-      extra_completed_count: 0,
-    });
-  });
+    expect(tasks.waitDeliveries).toEqual([[{ taskId, status: 'completed' }]]);  });
 
   it('reports tasks that finished during the wait and marks all of them delivered', async () => {
     const tasks = new FakeTaskService();
@@ -910,9 +885,8 @@ describe('WaitForTool', () => {
       return tasks.getTask(taskId);
     };
 
-    const { records, telemetry } = waitTelemetry();
     const result = await executeTool(
-      new WaitForTool(tasks, telemetry, stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_extras', { timeout: 10, task_id: 'bash-wait001' }),
     );
     const output = outputString(result);
@@ -927,12 +901,7 @@ describe('WaitForTool', () => {
         { taskId: 'bash-wait001', status: 'completed' },
         { taskId: 'bash-extra001', status: 'failed' },
       ],
-    ]);
-    expect(lastEvent(records)?.properties).toMatchObject({
-      outcome: 'completed',
-      extra_completed_count: 1,
-    });
-  });
+    ]);  });
 
   it('waits for any running task when task_id is omitted', async () => {
     const tasks = new FakeTaskService();
@@ -943,9 +912,8 @@ describe('WaitForTool', () => {
       return tasks.getTask(taskId);
     };
 
-    const { records, telemetry } = waitTelemetry();
     const result = await executeTool(
-      new WaitForTool(tasks, telemetry, stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_any', { timeout: 10 }),
     );
     const output = outputString(result);
@@ -957,21 +925,14 @@ describe('WaitForTool', () => {
     expect(output).toContain('[still_running]');
     expect(output).toContain('task_id: bash-b1');
     expect(tasks.waitCalls).toHaveLength(2);
-    expect(tasks.waitDeliveries).toEqual([[{ taskId: 'bash-a1', status: 'completed' }]]);
-    expect(lastEvent(records)?.properties).toMatchObject({
-      outcome: 'completed',
-      has_task_id: false,
-      extra_completed_count: 0,
-    });
-  });
+    expect(tasks.waitDeliveries).toEqual([[{ taskId: 'bash-a1', status: 'completed' }]]);  });
 
   it('returns the still-running list on timeout without marking anything delivered', async () => {
     const tasks = new FakeTaskService();
     tasks.add(processTask({ taskId: 'bash-running9', description: 'slow task' }));
 
-    const { records, telemetry } = waitTelemetry();
     const result = await executeTool(
-      new WaitForTool(tasks, telemetry, stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_timeout', { timeout: 10, task_id: 'bash-running9' }),
     );
     const output = outputString(result);
@@ -981,13 +942,7 @@ describe('WaitForTool', () => {
     expect(output).toContain('not an error');
     expect(output).toContain('[still_running]');
     expect(output).toContain('bash-running9');
-    expect(tasks.waitDeliveries).toEqual([]);
-    expect(lastEvent(records)?.properties).toMatchObject({
-      outcome: 'timed_out',
-      timeout_ms: 10_000,
-      has_task_id: true,
-    });
-  });
+    expect(tasks.waitDeliveries).toEqual([]);  });
 
   it('propagates an abort of the execution signal and tracks the aborted outcome', async () => {
     const tasks = new FakeTaskService();
@@ -997,18 +952,15 @@ describe('WaitForTool', () => {
         waitSignal?.addEventListener('abort', () => reject(abortError()), { once: true });
       });
 
-    const { records, telemetry } = waitTelemetry();
     const controller = new AbortController();
     const pending = executeTool(
-      new WaitForTool(tasks, telemetry, stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_abort', { timeout: 600, task_id: 'bash-abort01' }, controller.signal),
     );
     controller.abort();
 
     await expect(pending).rejects.toThrow('Aborted');
-    expect(tasks.waitDeliveries).toEqual([]);
-    expect(lastEvent(records)?.properties).toMatchObject({ outcome: 'aborted' });
-  });
+    expect(tasks.waitDeliveries).toEqual([]);  });
 
   it('propagates an abort from a general wait and leaves tasks running', async () => {
     const tasks = new FakeTaskService();
@@ -1021,7 +973,7 @@ describe('WaitForTool', () => {
 
     const controller = new AbortController();
     const pending = executeTool(
-      new WaitForTool(tasks, recordingTelemetry([]), stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_abort_any', { timeout: 600 }, controller.signal),
     );
     controller.abort();
@@ -1046,7 +998,7 @@ describe('WaitForTool', () => {
 
     await expect(
       executeTool(
-        new WaitForTool(tasks, recordingTelemetry([]), stubFlag(true)),
+        new WaitForTool(tasks, stubFlag(true)),
         context('wait_fmt_fail', { timeout: 10, task_id: taskId }),
       ),
     ).rejects.toThrow('snapshot read failed');
@@ -1068,7 +1020,7 @@ describe('WaitForTool', () => {
     };
 
     const result = await executeTool(
-      new WaitForTool(tasks, recordingTelemetry([]), stubFlag(true)),
+      new WaitForTool(tasks, stubFlag(true)),
       context('wait_losers', { timeout: 600 }),
     );
 
@@ -1081,7 +1033,7 @@ describe('WaitForTool', () => {
     tasks.add(processTask({ taskId: 'bash-flagoff1' }));
 
     const result = await executeTool(
-      new WaitForTool(tasks, recordingTelemetry([]), stubFlag(false)),
+      new WaitForTool(tasks, stubFlag(false)),
       context('wait_flag_off', { timeout: 10, task_id: 'bash-flagoff1' }),
     );
 
@@ -1192,10 +1144,8 @@ describe('WaitForTool (harness)', () => {
   }
 
   it('waits for a real registered task end-to-end and suppresses its notification', async () => {
-    const records: TelemetryRecord[] = [];
     const loop = stubLoopWithHooks();
     const ctx = createTestAgent(
-      telemetryServices(recordingTelemetry(records)),
       agentService(IAgentLoopService, loop),
     );
     try {
@@ -1224,11 +1174,7 @@ describe('WaitForTool (harness)', () => {
       loop.drainNextBatch(ctx.context);
       expect(ctx.context.get().some((message) => message.origin?.kind === 'task')).toBe(false);
       expect(ctx.allEvents.some((event) => event.event === 'task.notified')).toBe(false);
-      expect(ctx.llmCalls).toHaveLength(0);
-      expect(
-        records.findLast((record) => record.event === 'wait_for_completed')?.properties,
-      ).toMatchObject({ outcome: 'completed', has_task_id: true, extra_completed_count: 0 });
-    } finally {
+      expect(ctx.llmCalls).toHaveLength(0);    } finally {
       await ctx.dispose();
     }
   });

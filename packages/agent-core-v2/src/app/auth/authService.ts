@@ -64,7 +64,6 @@ import {
   type ProvidersChangedEvent,
 } from '#/kosong/provider/provider';
 import { isOAuthCatalogVendor } from '#/kosong/provider/providerDefinition';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 
 import {
   AuthModelNotResolvedError,
@@ -107,7 +106,6 @@ export class OAuthService extends Disposable implements IOAuthService {
     @IOAuthToolkit private readonly toolkit: IOAuthToolkit,
     @IProviderService private readonly providerService: IProviderService,
     @IConfigService private readonly config: IConfigService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @ILogService private readonly log: ILogService,
     @IEventService private readonly events: IEventService,
     @IBootstrapService private readonly bootstrap: IBootstrapService,

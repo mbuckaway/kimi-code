@@ -35,8 +35,8 @@ export interface CompactionResult {
    * compaction request itself overflowed the model window. These messages are
    * not covered by the produced summary — a real-user message among them may
    * still be retained verbatim in the live context via `keptUserMessageCount`,
-   * but assistant/tool messages are lost. Surfacing the count lets records and
-   * telemetry report the summary's blind spot honestly. Optional for backward
+   * but assistant/tool messages are lost. Surfacing the count lets records
+   * report the summary's blind spot honestly. Optional for backward
    * compatibility with older wire records.
    */
   droppedCount?: number;

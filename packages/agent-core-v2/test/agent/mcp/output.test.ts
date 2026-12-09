@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-import type { ITelemetryService, TelemetryProperties } from '#/app/telemetry/telemetry';
 import { convertMCPContentBlock, mcpResultToExecutableOutput } from '#/agent/mcp/output';
 import { createMcpTool } from '#/agent/mcp/tools/mcp';
 import { StdioMcpClient } from '#/mcpCore/client-stdio';
@@ -26,30 +25,6 @@ function assertValidMcpBlock<T extends MCPContentBlock>(block: T): T {
     throw new Error(`fixture is not a valid MCP ContentBlock: ${parsed.error.message}`);
   }
   return block;
-}
-
-interface TelemetryRecord {
-  readonly event: string;
-  readonly properties: Readonly<Record<string, unknown>> | undefined;
-}
-
-function recordingTelemetry(records: TelemetryRecord[]): ITelemetryService {
-  const telemetry: ITelemetryService = {
-    _serviceBrand: undefined,
-    track(event, properties) {
-      records.push({ event, properties });
-    },
-    track2: (event, properties) => telemetry.track(event, properties as TelemetryProperties),
-    withContext: () => telemetry,
-    setContext: () => {},
-    addAppender: () => ({ dispose: () => {} }),
-    removeAppender: () => {},
-    setAppender: () => {},
-    setEnabled: () => {},
-    flush: async () => {},
-    shutdown: async () => {},
-  };
-  return telemetry;
 }
 
 describe('convertMCPContentBlock', () => {
@@ -637,37 +612,6 @@ describe('mcpResultToExecutableOutput', () => {
     );
 
     expect(out.note).toBeUndefined();
-  });
-
-  test('reports MCP image compression telemetry with the MCP tool-result source', { timeout: 30_000 }, async () => {
-    const records: TelemetryRecord[] = [];
-    const big = Buffer.from(
-      await new Jimp({ width: 3600, height: 1800, color: 0x3366ccff }).getBuffer('image/png'),
-    ).toString('base64');
-
-    await mcpResultToExecutableOutput(
-      result([{ type: 'image', data: big, mimeType: 'image/png' }]),
-      'mcp__s__shot',
-      { telemetry: recordingTelemetry(records) },
-    );
-
-    const events = records.filter((record) => record.event === 'image_compress');
-    expect(events).toHaveLength(1);
-    const properties = events[0]!.properties;
-    expect(properties).toEqual(
-      expect.objectContaining({
-        source: 'mcp_tool_result',
-        outcome: 'compressed',
-        input_mime: 'image/png',
-        output_mime: 'image/png',
-        original_width: 3600,
-        original_height: 1800,
-        exif_transposed: false,
-      }),
-    );
-    expect(properties?.['final_width']).toBeLessThanOrEqual(3000);
-    expect(properties?.['final_height']).toBeLessThanOrEqual(3000);
-    expect(properties?.['duration_ms']).toEqual(expect.any(Number));
   });
 
   test('persists originals into the provided session originals dir', { timeout: 30_000 }, async () => {

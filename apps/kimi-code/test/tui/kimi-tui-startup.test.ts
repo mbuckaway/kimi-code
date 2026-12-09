@@ -203,8 +203,6 @@ function makeHarness(session = makeSession(), overrides: Record<string, unknown>
     resumeSession: vi.fn(async () => session),
     listSessions: vi.fn(async () => []),
     close: vi.fn(async () => {}),
-    track: vi.fn(),
-    setTelemetryContext: vi.fn(),
     getExperimentalFeatures: vi.fn(async () => []),
     supportsAtomicSectionReplace: vi.fn(() => false),
     auth: {
@@ -284,8 +282,6 @@ describe('KimiTUI startup', () => {
     });
     expect(session.setApprovalHandler).toHaveBeenCalledOnce();
     expect(session.setQuestionHandler).toHaveBeenCalledOnce();
-    expect(harness.setTelemetryContext).toHaveBeenCalledWith({ sessionId: null });
-    expect(harness.setTelemetryContext).toHaveBeenLastCalledWith({ sessionId: 'ses-1' });
     expect(driver.state.startupState).toBe('ready');
     expect(driver.state.appState).toMatchObject({
       sessionId: 'ses-1',
@@ -1818,11 +1814,6 @@ describe('KimiTUI startup', () => {
       thinkingEffort: 'off',
       maxContextTokens: 100,
     });
-    expect(harness.track).toHaveBeenCalledWith('login', {
-      provider: 'managed:kimi-code',
-      method: 'oauth',
-      already_logged_in: false,
-    });
   });
 
   it('tracks login with already_logged_in when a token already exists', async () => {
@@ -1840,7 +1831,6 @@ describe('KimiTUI startup', () => {
     const driver = makeDriver(harness, makeStartupInput());
 
     await expect(driver.init()).resolves.toBe(false);
-    harness.track.mockClear();
 
     vi.mocked(promptPlatformSelection).mockResolvedValue('kimi-code');
     await handleLoginCommand(driver as any);
@@ -1852,11 +1842,6 @@ describe('KimiTUI startup', () => {
         onDeviceCode: expect.any(Function),
       }),
     );
-    expect(harness.track).toHaveBeenCalledWith('login', {
-      provider: 'managed:kimi-code',
-      method: 'oauth',
-      already_logged_in: true,
-    });
   });
 
   it('logs login failures with session context', async () => {
@@ -1937,7 +1922,6 @@ describe('KimiTUI startup', () => {
     const driver = makeDriver(harness, makeStartupInput());
 
     await expect(driver.init()).resolves.toBe(false);
-    harness.track.mockClear();
 
     vi.mocked(promptLogoutProviderSelection).mockResolvedValue('managed:kimi-code');
     await handleLogoutCommand(driver as any);
@@ -1953,7 +1937,6 @@ describe('KimiTUI startup', () => {
       availableModels: {},
       availableProviders: {},
     });
-    expect(harness.track).toHaveBeenCalledWith('logout', { provider: 'managed:kimi-code' });
   });
 
   it('clears the config-derived model when logging out without an active session', async () => {
@@ -2031,7 +2014,6 @@ describe('KimiTUI startup', () => {
     const driver = makeDriver(harness, makeStartupInput());
 
     await expect(driver.init()).resolves.toBe(false);
-    harness.track.mockClear();
 
     vi.mocked(promptLogoutProviderSelection).mockResolvedValue('openai');
     await handleLogoutCommand(driver as any);
@@ -2043,7 +2025,6 @@ describe('KimiTUI startup', () => {
       sessionId: 'ses-1',
       model: 'k2',
     });
-    expect(harness.track).toHaveBeenCalledWith('logout', { provider: 'openai' });
   });
 
   it('can log out a stale managed entry even after the OAuth token is gone', async () => {

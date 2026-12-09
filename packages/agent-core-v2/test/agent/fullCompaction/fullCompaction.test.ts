@@ -22,7 +22,6 @@ import { makeHookRunner } from '../../features/externalHooks/runner-stub';
 import type { IExternalHooksRunnerService } from '#/features/externalHooks/app/externalHooksRunner';
 import { MASTER_ENV } from '#/app/flag/flagService';
 import { estimateTokensForMessages } from '#/kosong/contract/tokens';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import type { TestAgentContext, TestAgentOptions, TestAgentServiceOverride } from '../../harness';
 import { agentService, appServices, createCommandRunner, execEnvServices, hostEnvironmentServices, sessionServices, testAgent as createTestAgent } from '../../harness';
 import { IAgentToolSelectAnnouncementsService } from '#/agent/toolSelect/toolSelectAnnouncements';
@@ -40,7 +39,6 @@ import {
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { AgentTodo } from '#/features/todo/todoAgentRuntime';
 import { AgentGoal } from '#/features/goal/goalAgentRuntime';
-import { IAgentTelemetryContextService } from '#/app/telemetry/agentTelemetryContext';
 import { HostFileSystem } from '#/os/backends/node-local/hostFsService';
 
 type GenerateFn = NonNullable<TestAgentOptions['generate']>;
@@ -223,95 +221,6 @@ describe('FullCompaction', () => {
     expect(strategy.shouldBlock(28_000)).toBe(true);
   });
 
-  it('runs manual compaction and applies the compacted context', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-      tools: SNAPSHOT_VISIBLE_TOOLS,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'old user two', 'old assistant two', 40);
-    ctx.appendExchange(3, 'recent user three', 'recent assistant three', 120);
-    const compacted = new Promise<void>((resolve) => {
-      ctx.emitter.once('full_compaction.complete', () => {
-        resolve();
-      });
-    });
-    const completed = ctx.once('compaction.completed');
-
-    ctx.mockNextResponse({ type: 'text', text: 'Compacted summary.' });
-    await ctx.rpc.beginCompaction({ instruction: 'Keep the important test facts.' });
-    await compacted;
-    await completed;
-
-    const events = ctx.newEvents();
-    expect(countEvents(events, 'context.append_message')).toBeGreaterThanOrEqual(6);
-    expect(countEvents(events, 'context.apply_compaction')).toBeGreaterThanOrEqual(1);
-    expect(events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: '[wire]', event: 'full_compaction.begin' }),
-        expect.objectContaining({ type: '[rpc]', event: 'compaction.started' }),
-        expect.objectContaining({ type: '[wire]', event: 'full_compaction.complete' }),
-        expect.objectContaining({ type: '[rpc]', event: 'compaction.completed' }),
-      ]),
-    );
-    type WireCompleteEvent = {
-      type: '[wire]';
-      event: 'full_compaction.complete';
-      args: Record<string, unknown>;
-    };
-    const completeEvent = events.find((event): event is WireCompleteEvent => {
-      if (event === null || typeof event !== 'object') return false;
-      const candidate = event as { type?: unknown; event?: unknown };
-      return candidate.type === '[wire]' && candidate.event === 'full_compaction.complete';
-    });
-    expect(completeEvent?.args).toEqual({ agentId: 'main', time: '<time>' });
-    expect(ctx.lastLlmInput()).toMatchInlineSnapshot(`
-      system: <system-prompt>
-      tools: Agent, AgentSwarm, CronCreate, CronDelete, CronList, EnterPlanMode, ExitPlanMode
-      messages:
-        user: text "old user one"
-        assistant: text "old assistant one"
-        user: text "old user two"
-        assistant: text "old assistant two"
-        user: text "recent user three"
-        assistant: text "recent assistant three"
-        user: text <compaction-instruction>
-    `);
-    expect(ctx.compactHistory()).toEqual([
-      { role: 'user', text: 'old user one' },
-      { role: 'user', text: 'old user two' },
-      { role: 'user', text: 'recent user three' },
-      {
-        role: 'user',
-        text: expect.stringContaining('Compacted summary.'),
-      },
-    ]);
-    expect(ctx.context.get().at(-1)?.content[0]).toMatchObject({
-      type: 'text',
-      text: expect.stringContaining('The conversation so far has been compacted'),
-    });
-    expect(records).toContainEqual({
-      event: 'compaction_finished',
-      properties: expect.objectContaining({
-        agent_id: 'main',
-        source: 'manual',
-        tokens_before: 7_250,
-        tokens_after: expect.any(Number),
-        duration_ms: expect.any(Number),
-        compacted_count: 6,
-        retry_count: 0,
-        thinking_effort: 'off',
-        input_tokens: 1181,
-        output_tokens: 8,
-        input_cache_read: 0,
-        input_cache_creation: 0,
-      }),
-    });
-    await ctx.expectResumeMatches();
-  });
 
   it('holds the loop quiescence lease for the full manual compaction', async () => {
     const ctx = testAgent();
@@ -629,42 +538,6 @@ describe('FullCompaction', () => {
     expect(ctx.llmCalls).toHaveLength(0);
   });
 
-  it('reports compaction retry_count after a retryable generation failure recovers', async () => {
-    const records: TelemetryRecord[] = [];
-    let attempts = 0;
-    const generate: GenerateFn = async () => {
-      attempts += 1;
-      if (attempts === 1) {
-        throw new APIConnectionError('socket hang up');
-      }
-      return textResult('Recovered compacted summary.', 'trace-compact-1');
-    };
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const compacted = ctx.once('full_compaction.complete');
-    const completed = ctx.once('compaction.completed');
-
-    await ctx.rpc.beginCompaction({});
-    await compacted;
-    await completed;
-
-    expect(attempts).toBe(2);
-    expect(records).toContainEqual({
-      event: 'compaction_finished',
-      properties: expect.objectContaining({
-        source: 'manual',
-        tokens_before: 24_177,
-        retry_count: 1,
-        trace_id: 'trace-compact-1',
-      }),
-    });
-    await ctx.expectResumeMatches();
-  });
 
   it('retries any compaction request error indefinitely when KIMI_CODE_INFINITE_RETRY is set', async () => {
     vi.stubEnv('KIMI_CODE_INFINITE_RETRY', '1');
@@ -930,51 +803,6 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
-  it('fails after exhausting retries when the model only ever returns thinking content', async () => {
-    vi.useFakeTimers();
-    const records: TelemetryRecord[] = [];
-    const inputs: string[][] = [];
-    const firstResponse = deferred<void>();
-    const generate = realKosongGenerate((attempt, history) => {
-      inputs.push(inputHistorySnapshot(history));
-      if (attempt === 1) {
-        firstResponse.resolve();
-      }
-      return mockStreamedMessage([
-        { type: 'think', think: 'Still only thinking, no summary produced.' },
-      ]);
-    });
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const failed = ctx.once('error');
-
-    await ctx.rpc.beginCompaction({});
-    await firstResponse.promise;
-    await vi.advanceTimersByTimeAsync(60_000);
-    await failed;
-
-    expect(inputs).toHaveLength(8);
-    expect(inputs[1]!.length).toBeLessThan(inputs[0]!.length);
-    expect(records).toContainEqual({
-      event: 'compaction_failed',
-      properties: expect.objectContaining({
-        source: 'manual',
-        retry_count: 4,
-        error_type: 'APIEmptyResponseError',
-      }),
-    });
-    expect(ctx.compactHistory()).toEqual([
-      { role: 'user', text: 'old user one' },
-      { role: 'assistant', text: 'old assistant one' },
-      { role: 'user', text: 'recent user two' },
-      { role: 'assistant', text: 'recent assistant two' },
-    ]);
-  });
 
   it('fails fast without shrinking when the provider filters the compaction response', async () => {
     const inputs: string[][] = [];
@@ -1042,167 +870,9 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
-  it('cancels retry backoff with the failed compaction request trace', async () => {
-    vi.useFakeTimers();
-    const records: TelemetryRecord[] = [];
-    const firstAttemptFailed = deferred<void>();
-    let attempts = 0;
-    const generate: GenerateFn = async () => {
-      attempts += 1;
-      if (attempts === 1) {
-        firstAttemptFailed.resolve();
-      }
-      throw new APIStatusError(429, 'rate limited', null, null, 'trace-compact-retry');
-    };
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const cancelled = ctx.once('compaction.cancelled');
 
-    await ctx.rpc.beginCompaction({});
-    await firstAttemptFailed.promise;
-    const fullCompaction = ctx.get(IAgentFullCompactionService);
-    for (let i = 0; i < 10 && fullCompaction.compacting?.traceId === undefined; i += 1) {
-      await Promise.resolve();
-    }
-    expect(fullCompaction.compacting?.traceId).toBe('trace-compact-retry');
 
-    void ctx.rpc.cancelCompaction({});
-    await cancelled;
-    await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(attempts).toBe(1);
-    expect(records).toContainEqual({
-      event: 'cancel',
-      properties: {
-        agent_id: 'main',
-        from: 'compacting',
-        trace_id: 'trace-compact-retry',
-      },
-    });
-    vi.useRealTimers();
-    await ctx.expectResumeMatches();
-  });
-
-  it('cancels the compaction lifecycle when manual compaction generation fails', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async () => {
-      throw new Error('compaction exploded');
-    };
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const failed = ctx.once('error');
-
-    await ctx.rpc.beginCompaction({});
-    await failed;
-
-    const events = ctx.newEvents();
-    expect(events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: '[wire]', event: 'full_compaction.cancel' }),
-        expect.objectContaining({ type: '[rpc]', event: 'compaction.cancelled' }),
-        expect.objectContaining({ type: '[rpc]', event: 'error' }),
-      ]),
-    );
-    expect(eventIndex(events, 'compaction.cancelled')).toBeLessThan(eventIndex(events, 'error'));
-    expect(ctx.compactHistory()).toEqual([
-      { role: 'user', text: 'old user one' },
-      { role: 'assistant', text: 'old assistant one' },
-      { role: 'user', text: 'recent user two' },
-      { role: 'assistant', text: 'recent assistant two' },
-    ]);
-    expect(records).toContainEqual({
-      event: 'compaction_failed',
-      properties: expect.objectContaining({
-        agent_id: 'main',
-        source: 'manual',
-        tokens_before: 24_177,
-        duration_ms: expect.any(Number),
-        round: 1,
-        retry_count: 0,
-        error_type: 'Error',
-      }),
-    });
-    expect(
-      records.find((record) => record.event === 'compaction_failed')?.properties,
-    ).not.toHaveProperty('tokens_after');
-    await ctx.expectResumeMatches();
-  });
-
-  it('attaches the failed request trace id to compaction_failed', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate: GenerateFn = async () => {
-      throw new APIStatusError(400, 'Bad request', null, null, 'trace-compact-fail');
-    };
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const failed = ctx.once('error');
-
-    await ctx.rpc.beginCompaction({});
-    await failed;
-
-    expect(records).toContainEqual({
-      event: 'compaction_failed',
-      properties: expect.objectContaining({
-        source: 'manual',
-        error_type: 'APIStatusError',
-        trace_id: 'trace-compact-fail',
-      }),
-    });
-    await ctx.expectResumeMatches();
-  });
-
-  it('attributes compaction_failed to the in-flight request trace on a mid-stream failure', async () => {
-    const records: TelemetryRecord[] = [];
-    const generate = realKosongGenerate(() => {
-      const base = mockStreamedMessage([], 'trace-mid-stream');
-      return {
-        ...base,
-        async *[Symbol.asyncIterator]() {
-          yield { type: 'text', text: 'partial summary' } as StreamedMessagePart;
-          throw new Error('stream reset');
-        },
-      };
-    });
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    ctx.get(IAgentTelemetryContextService).set({ trace_id: 'trace-turn-1' });
-    const failed = ctx.once('error');
-
-    await ctx.rpc.beginCompaction({});
-    await failed;
-
-    const apiError = records.find((record) => record.event === 'api_error');
-    expect(apiError?.properties?.['trace_id']).toBe('trace-mid-stream');
-    expect(records).toContainEqual({
-      event: 'compaction_failed',
-      properties: expect.objectContaining({
-        source: 'manual',
-        trace_id: 'trace-mid-stream',
-      }),
-    });
-    expect(ctx.get(IAgentTelemetryContextService).get().trace_id).toBe('trace-turn-1');
-    await ctx.expectResumeMatches();
-  });
 
   it('fails a blocked turn when auto compaction generation fails', async () => {
     let attempts = 0;
@@ -1319,46 +989,6 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
-  it('reports compaction retry_count when retryable generation failures are exhausted', async () => {
-    vi.useFakeTimers();
-    const records: TelemetryRecord[] = [];
-    const firstAttemptFailed = deferred<void>();
-    let attempts = 0;
-    const generate: GenerateFn = async () => {
-      attempts += 1;
-      if (attempts === 1) {
-        firstAttemptFailed.resolve();
-      }
-      throw new APIConnectionError('socket hang up');
-    };
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const failed = ctx.once('error');
-
-    await ctx.rpc.beginCompaction({});
-    await firstAttemptFailed.promise;
-    await vi.advanceTimersByTimeAsync(60_000);
-    await failed;
-
-    expect(attempts).toBe(5);
-    expect(records).toContainEqual({
-      event: 'compaction_failed',
-      properties: expect.objectContaining({
-        source: 'manual',
-        tokens_before: 24_177,
-        duration_ms: expect.any(Number),
-        retry_count: 4,
-        error_type: 'APIConnectionError',
-      }),
-    });
-    vi.useRealTimers();
-    await ctx.expectResumeMatches();
-  });
 
   it('renders rich compacted history without dropping non-text context', async () => {
     const ctx = testAgent();
@@ -1659,78 +1289,6 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
-  it('blocks the turn until auto compaction finishes', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-      tools: SNAPSHOT_VISIBLE_TOOLS,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 100);
-    ctx.appendExchange(2, 'old user two', 'old assistant two', 200);
-    ctx.appendExchange(3, 'recent user three', 'recent assistant three', 950_000);
-
-    ctx.mockNextResponse({ type: 'text', text: 'Auto compacted summary.' });
-    ctx.mockNextResponse({ type: 'text', text: 'I can answer after compaction.' });
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Answer after compacting' }] });
-
-    const events = await ctx.untilTurnEnd();
-    expect(events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: '[wire]', event: 'context.append_message' }),
-        expect.objectContaining({ type: '[wire]', event: 'turn.prompt' }),
-        expect.objectContaining({ type: '[rpc]', event: 'turn.started' }),
-        expect.objectContaining({ type: '[wire]', event: 'full_compaction.begin' }),
-        expect.objectContaining({ type: '[rpc]', event: 'compaction.blocked' }),
-        expect.objectContaining({ type: '[wire]', event: 'full_compaction.complete' }),
-        expect.objectContaining({ type: '[rpc]', event: 'turn.step.started' }),
-        expect.objectContaining({ type: '[rpc]', event: 'turn.ended' }),
-      ]),
-    );
-    expect(eventIndex(events, 'turn.prompt')).toBeLessThan(
-      eventIndex(events, 'full_compaction.begin'),
-    );
-    expect(eventIndex(events, 'full_compaction.begin')).toBeLessThan(
-      eventIndex(events, 'full_compaction.complete'),
-    );
-    expect(eventIndex(events, 'compaction.blocked')).toBeLessThan(
-      eventIndex(events, 'full_compaction.complete'),
-    );
-    expect(eventIndex(events, 'full_compaction.complete')).toBeLessThan(
-      eventIndex(events, 'turn.step.started'),
-    );
-    expect(ctx.llmInputs()).toMatchInlineSnapshot(`
-      call 1:
-        system: <system-prompt>
-        tools: Agent, AgentSwarm, CronCreate, CronDelete, CronList, EnterPlanMode, ExitPlanMode
-        messages:
-          user: text "old user one"
-          assistant: text "old assistant one"
-          user: text "old user two"
-          assistant: text "old assistant two"
-          user: text "recent user three"
-          assistant: text "recent assistant three"
-          user: text "Answer after compacting"
-          user: text <compaction-instruction>
-
-      call 2:
-        messages:
-          user: text "old user one\\n\\nold user two\\n\\nrecent user three\\n\\nAnswer after compacting"
-          user: text "The conversation so far has been compacted to free up context. What follows is your own working summary of this task — use it to continue your train of thought rather than starting over. Treat it as notes, not proof: where it says a step was done, tests passed, or a fix worked, verify that yourself before relying on it. Any user messages earlier in this context are preserved verbatim from the compacted conversation; where a system-reminder note among them marks an omitted middle section, the user messages it replaced are covered by this summary.\\nAuto compacted summary."
-    `);
-    expect(records).toContainEqual({
-      event: 'compaction_finished',
-      properties: expect.objectContaining({
-        source: 'auto',
-        tokens_before: 7_257,
-        tokens_after: 7_241,
-        compacted_count: 7,
-        retry_count: 0,
-      }),
-    });
-    await ctx.expectResumeMatches();
-  });
 
   it('blocks the turn while lower-ratio auto compaction is in flight', async () => {
     const compactionRequested = deferred<void>();
@@ -1936,60 +1494,6 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
-  it('attributes background auto compaction to the turn that started it', async () => {
-    const compactionRequested = deferred<void>();
-    const releaseCompaction = deferred<void>();
-    const records: TelemetryRecord[] = [];
-    let ctx!: TestAgentContext;
-    let llmCallCount = 0;
-    const generate: GenerateFn = async () => {
-      llmCallCount += 1;
-      if (llmCallCount === 1) return textResult('Turn response.');
-      if (llmCallCount === 2) {
-        compactionRequested.resolve();
-        await releaseCompaction.promise;
-        return textResult('Background compacted summary.');
-      }
-      throw new Error(`Unexpected generate call ${String(llmCallCount)}`);
-    };
-    ctx = testAgent({
-      generate,
-      telemetry: recordingTelemetry(records),
-    });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-      tools: SNAPSHOT_VISIBLE_TOOLS,
-    });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    ctx.get(IAgentLoopService).hooks.onDidFinishStep.register(
-      'test-auto-compaction',
-      async (_step, next) => {
-        if (!ctx.get(IAgentFullCompactionService).begin({ source: 'auto' })) {
-          throw new Error('Expected auto compaction to start');
-        }
-        await next();
-      },
-    );
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Start background compaction' }] });
-    await compactionRequested.promise;
-    await ctx.untilTurnEnd();
-
-    releaseCompaction.resolve();
-    await ctx.once('compaction.completed');
-
-    expect(records).toContainEqual({
-      event: 'compaction_finished',
-      properties: expect.objectContaining({
-        agent_id: 'main',
-        turn_id: 0,
-        source: 'auto',
-      }),
-    });
-    await ctx.expectResumeMatches();
-  });
 
   it('keeps a deferred system reminder behind an unresolved tool exchange across compaction', async () => {
     const ctx = testAgent();
@@ -2818,56 +2322,6 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
-  it('preserves thinking effort when compacting after provider context overflow', async () => {
-    let callCount = 0;
-    const records: TelemetryRecord[] = [];
-    const thinkingEfforts: unknown[] = [];
-    const generate: GenerateFn = async (_provider, _system, _tools, _history, callbacks, options) => {
-      callCount += 1;
-      thinkingEfforts.push(options?.thinking?.effort);
-      if (callCount === 1) {
-        throw new APIContextOverflowError(
-          400,
-          'Context length exceeded',
-          'req-thinking-context-overflow',
-        );
-      }
-      if (callCount === 2) {
-        return textResult('Thinking compacted summary.');
-      }
-      if (callCount === 3) {
-        await callbacks?.onMessagePart?.({
-          type: 'text',
-          text: 'Recovered after thinking compaction.',
-        });
-        return textResult('Recovered after thinking compaction.');
-      }
-      throw new Error(`Unexpected generate call ${String(callCount)}`);
-    };
-    const ctx = testAgent({ generate, telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    ctx.get(IAgentProfileService).update({ thinkingLevel: 'high' });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.newEvents();
-
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'Retry with thinking preserved' }] });
-    await ctx.untilTurnEnd();
-
-    expect(callCount).toBe(3);
-    expect(thinkingEfforts).toEqual(['on', 'on', 'on']);
-    expect(records).toContainEqual({
-      event: 'compaction_finished',
-      properties: expect.objectContaining({
-        agent_id: 'main',
-        turn_id: expect.any(Number),
-        source: 'auto',
-        thinking_effort: 'on',
-      }),
-    });
-  });
 
   it('compacts provider overflow when model context size is unknown', async () => {
     let callCount = 0;
@@ -3613,45 +3067,6 @@ describe('goal reminder re-injection after full compaction', () => {
     expect(goalReminderCount(ctx.llmCalls[1]!.history)).toBe(1);
   });
 
-  it('re-injects the goal reminder at the first step after compaction', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure({
-      provider: CATALOGUED_PROVIDER,
-      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
-    });
-    await ctx.resolve(AgentGoal).createGoal({ objective: GOAL_OBJECTIVE });
-    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
-    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
-    const completed = ctx.once('compaction.completed');
-
-    ctx.mockNextResponse({ type: 'text', text: 'Compacted summary.' });
-    await ctx.rpc.beginCompaction({});
-    await completed;
-
-    const reminderMessages = ctx.context
-      .get()
-      .filter(
-        (message) => message.origin?.kind === 'injection' && message.origin.variant === 'goal',
-      );
-    expect(reminderMessages).toHaveLength(0);
-
-    const tokensAfter = records.find((record) => record.event === 'compaction_finished')
-      ?.properties?.['tokens_after'];
-    expect(typeof tokensAfter).toBe('number');
-    const floor = (
-      ctx.get(IAgentFullCompactionService) as unknown as {
-        lastCompactedTokenCount: number | null;
-      }
-    ).lastCompactedTokenCount;
-    expect(floor).toBe(ctx.tokenCounting.get().size);
-    expect(floor).toBe(tokensAfter);
-
-    ctx.mockNextResponse({ type: 'text', text: 'Reply after compaction.' });
-    await ctx.rpc.prompt({ input: [{ type: 'text', text: 'next prompt' }] });
-    await ctx.untilTurnEnd();
-    expect(goalReminderCount(ctx.llmCalls.at(-1)!.history)).toBe(1);
-  });
 
   it('replays a deferred prompt whose first request carries the re-injected goal reminder', async () => {
     const compactionRequested = deferred<void>();

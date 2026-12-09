@@ -18,10 +18,8 @@ import {
   IConfigService,
   IEventBus,
   IFileSystemStorageService,
-  IOAuthToolkit,
   ISessionIndex,
   ISessionManager,
-  ITelemetryService,
   makeAgentScopeContext,
   type BootstrapInput,
   type Event2,
@@ -34,7 +32,6 @@ const mocks = vi.hoisted(() => ({
   ensureMainAgent: vi.fn(),
   createKimiDefaultHeaders: vi.fn(() => ({})),
   resolveKimiHome: vi.fn((homeDir?: string) => homeDir ?? '/tmp/kimi-code-test-home'),
-  createKimiDeviceId: vi.fn(() => 'device-1'),
 }));
 
 vi.mock('@moonshot-ai/agent-core-v2', async (importOriginal) => {
@@ -53,7 +50,6 @@ vi.mock('@moonshot-ai/kimi-code-oauth', async () => {
   return {
     ...actual,
     createKimiDefaultHeaders: mocks.createKimiDefaultHeaders,
-    createKimiDeviceId: mocks.createKimiDeviceId,
   };
 });
 
@@ -64,15 +60,6 @@ vi.mock('@moonshot-ai/kimi-code-sdk', async (importOriginal) => {
     resolveKimiHome: mocks.resolveKimiHome,
   };
 });
-
-vi.mock('@moonshot-ai/kimi-telemetry', () => ({
-  initializeTelemetry: vi.fn(),
-  setCrashPhase: vi.fn(),
-  shutdownTelemetry: vi.fn(),
-  track: vi.fn(),
-  setTelemetryContext: vi.fn(),
-  withTelemetryContext: vi.fn(() => ({ track: vi.fn() })),
-}));
 
 interface FakeScope {
   readonly id: string;
@@ -244,22 +231,7 @@ function makeFakeHarness() {
         getEnv: () => undefined,
       },
     ],
-    [IOAuthToolkit, { getCachedAccessToken: vi.fn(async () => undefined) }],
     [IFileSystemStorageService, {}],
-    [
-      ITelemetryService,
-      (() => {
-        const svc = {
-          setAppender: vi.fn(),
-          setContext: vi.fn(),
-          track: vi.fn(),
-          track2: vi.fn(),
-          shutdown: vi.fn(async () => {}),
-          withContext: vi.fn(() => svc),
-        };
-        return svc;
-      })(),
-    ],
   ]);
   const app = fakeScope('app', appServices);
   return { app, agent, session, agentServices, appServices, profileState };

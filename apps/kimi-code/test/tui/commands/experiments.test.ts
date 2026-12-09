@@ -51,7 +51,6 @@ function makeHost() {
     showStatus: vi.fn(),
     showError: vi.fn(),
     showNotice: vi.fn(),
-    track: vi.fn(),
   } as unknown as SlashCommandHost & {
     harness: {
       setConfig: ReturnType<typeof vi.fn>;
@@ -63,7 +62,6 @@ function makeHost() {
     restoreEditor: ReturnType<typeof vi.fn>;
     showStatus: ReturnType<typeof vi.fn>;
     showError: ReturnType<typeof vi.fn>;
-    track: ReturnType<typeof vi.fn>;
     session: typeof session;
   };
   return host;
@@ -94,9 +92,6 @@ describe('experimental feature command handlers', () => {
       'Experimental features updated. Session reloaded.',
     );
     expect(host.mountEditorReplacement).not.toHaveBeenCalled();
-    expect(host.track).toHaveBeenCalledWith('experimental_features_apply', {
-      changed: 1,
-    });
     expect(host.showStatus).not.toHaveBeenCalledWith(
       'Experimental features updated.',
       darkColors.success,

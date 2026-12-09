@@ -5,7 +5,6 @@ import { defineState } from '#/state/state';
 import type { ContextMessage } from '#/agent/contextMemory/types';
 import { IAgentStateService } from '#/agent/state/agentState';
 import type { Message } from '#/kosong/contract/message';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import {
   IAgentContextProjectorService,
   type MediaStripSnapshot,
@@ -36,7 +35,6 @@ export class AgentContextProjectorService implements IAgentContextProjectorServi
 
   constructor(
     @ILogService private readonly log: ILogService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAgentStateService private readonly states: IAgentStateService,
   ) {
     this.states.contributeState(contextProjectorLastRepairSignatureKey);
@@ -122,18 +120,7 @@ export class AgentContextProjectorService implements IAgentContextProjectorServi
       vacuousDropped,
       toolCallIds,
     });
-    this.telemetry.track2('context_projection_repaired', {
-      reordered,
-      synthesized,
-      dropped_orphan: droppedOrphan,
-      duplicate_calls_dropped: duplicateCallsDropped,
-      duplicate_results_dropped: duplicateResultsDropped,
-      leading_dropped: leadingDropped,
-      assistants_merged: assistantsMerged,
-      whitespace_dropped: whitespaceDropped,
-      vacuous_dropped: vacuousDropped,
-    });
-  }
+      }
 }
 
 registerScopedService(

@@ -14,7 +14,6 @@ import {
   type AgentRuntimeContext,
 } from '#/agent/runtime/agentRuntime';
 import { IEventService } from '#/app/event/event';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { ErrorCodes, Error2 } from '#/errors';
 import type { ContentPart } from '#/kosong/contract/message';
 import { MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
@@ -227,7 +226,6 @@ export class SkillRuntime {
         skillSource: origin.skillSource,
       }),
     );
-    this.publishActivation(origin);
 
     if (input === undefined) return undefined;
     const message: ContextMessage = {
@@ -247,19 +245,6 @@ export class SkillRuntime {
     return this.context.get(ISessionSkillCatalog).catalog.renderSkillPrompt(skill, rawArgs, {
       sessionId: this.context.get(ISessionContext).sessionId,
     });
-  }
-
-  private publishActivation(origin: SkillActivationOrigin): void {
-    const telemetry = this.context.get(ITelemetryService);
-    telemetry.track2('skill_invoked', {
-      skill_name: origin.skillName,
-      trigger: origin.trigger,
-    });
-    if (origin.skillType === 'flow') {
-      telemetry.track2('flow_invoked', {
-        flow_name: origin.skillName,
-      });
-    }
   }
 }
 

@@ -309,7 +309,6 @@ describe('current builtin collaboration tools', () => {
       rpc: {
         requestQuestion: vi.fn(async () => ({ 'Which path?': 'A' })),
       },
-      telemetry: { track: vi.fn() },
       turn: { traceIdForTurn: () => undefined },
     } as unknown as Agent);
 

@@ -45,8 +45,6 @@ function makeHarness() {
     resumeSession: vi.fn(),
     listSessions: vi.fn(async () => []),
     close: vi.fn(async () => {}),
-    track: vi.fn(),
-    setTelemetryContext: vi.fn(),
     auth: {
       status: vi.fn(async () => ({ providers: [] })),
       login: vi.fn(),

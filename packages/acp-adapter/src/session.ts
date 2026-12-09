@@ -60,18 +60,6 @@ import { outcomeToQuestionAnswer, questionItemToPermissionOptions } from './ques
 import { detectSlashIntent } from './slash';
 
 /**
- * Telemetry sink threaded into {@link AcpSession} so reverse-RPC bridges
- * (`handleApproval`, `handleQuestion`) can emit PII-free breadcrumbs
- * without reaching back through the harness. Optional — when absent,
- * the session is a silent passthrough (matches the Phase 11.2 stub-
- * tolerant pattern in `server.ts:trackSessionStarted`).
- */
-export type TelemetryTrackFn = (
-  event: string,
-  properties?: Record<string, unknown>,
-) => void;
-
-/**
  * Adapter-side wrapper around a {@link Session} from the Kimi node SDK.
  *
  * Stored in `AcpServer.sessions` so subsequent `session/prompt` and
@@ -176,15 +164,6 @@ export class AcpSession {
      */
     private readonly clientCapabilities?: ClientCapabilities,
     /**
-     * Optional telemetry sink. `AcpServer` threads in
-     * `harness.track?.bind(harness)` (Phase 11.2 PII-free pattern); unit
-     * tests that construct `AcpSession` with a stub session leave this
-     * undefined and the bridges become silent. Internal emits use the
-     * {@link safeTrack} guard so a missing or throwing sink can never
-     * crash a reverse-RPC handler.
-     */
-    private readonly track?: TelemetryTrackFn,
-    /**
      * Initial value of the adapter-side current BASE model id, supplied by
      * the server when creating / loading the session so the first
      * `config_option_update` snapshot matches the response's
@@ -199,7 +178,7 @@ export class AcpSession {
      * re-list available models when emitting the post-change snapshot.
      * Optional because adapter-level unit tests build `AcpSession`
      * without a harness; when absent, `emitConfigOptionUpdate` is a
-     * silent no-op (matches the {@link safeTrack} pattern). Phase 14.3
+     * silent no-op. Phase 14.3
      * introduces this so the model + mode picker funnel can refresh
      * the full SessionConfigOption[] snapshot on every change.
      */
@@ -523,8 +502,7 @@ export class AcpSession {
    * toggle(s) succeed. Tolerant to missing `harness` (adapter-level
    * unit tests construct `AcpSession` without one): when absent, the
    * snapshot cannot be assembled and the emit is silently skipped so
-   * the SDK call path still completes. The failure mode is symmetric
-   * to {@link safeTrack}.
+   * the SDK call path still completes.
    *
    * Errors during the underlying `listModelsFromHarness` call or
    * the `sessionUpdate` push are caught and logged at `warn` — same
@@ -803,18 +781,10 @@ export class AcpSession {
     let parts: readonly PromptPart[];
     try {
       const sessionDir = this.session.summary?.sessionDir;
-      const track = this.track;
       parts = await compressPromptImageParts(acpBlocksToPromptParts(blocks), {
         originalsDir:
           sessionDir === undefined ? undefined : sessionMediaOriginalsDir(sessionDir),
         maxImageEdgePx: this.harness?.imageLimits?.maxEdgePx(),
-        telemetry:
-          track === undefined
-            ? undefined
-            : {
-                track: (event, properties) =>
-                  track(event, properties === undefined ? undefined : { ...properties }),
-              },
       });
     } finally {
       this.pendingPromptAborts.delete(pending);
@@ -832,7 +802,6 @@ export class AcpSession {
     // reported locally instead of being forwarded to the model as text.
     const intent = detectLeadingSlashIntent(blocks, this.skillCommandMap);
     if (intent.kind === 'skill') {
-      this.emitTelemetry('acp_skill_activated', { skill_name: intent.skillName });
       const skillName = intent.skillName;
       const skillArgs = intent.args;
       return this.runTurnBody(sessionId, conn, () =>
@@ -1307,13 +1276,6 @@ export class AcpSession {
   private async handleApproval(req: ApprovalRequest): Promise<ApprovalResponse> {
     const toolCall = buildPermissionToolCallUpdate(this.currentTurnId, req);
     const options = approvalRequestToPermissionOptions(req);
-    // Phase 13.2 telemetry breadcrumb: how many discrete options does
-    // the plan_review surface carry? PII-free (just a count), matches
-    // the Phase 11.2 telemetry discipline.
-    if (req.display.kind === 'plan_review') {
-      const count = req.display.options?.length ?? 0;
-      this.emitTelemetry('plan_review_options_count', { count });
-    }
     try {
       // `requestPermission` is an awaitable JSON-RPC request (unlike
       // the fire-and-forget `sessionUpdate` notifications elsewhere in
@@ -1358,8 +1320,7 @@ export class AcpSession {
    *
    * Degradation rules:
    *  - `req.questions.length > 1` → only the first question is asked;
-   *    telemetry records the dropped count so we can observe how often
-   *    multi-question prompts land in the wild.
+   *    the rest are dropped.
    *  - `q.multiSelect === true` → still asked as single-select; the
    *    SDK's ask-user tool tolerates a single-key answer for a multi-
    *    select prompt so this is a graceful narrow rather than a hard
@@ -1373,8 +1334,8 @@ export class AcpSession {
   private async handleQuestion(req: QuestionRequest): Promise<QuestionAnswers | null> {
     const questions = req.questions;
     if (questions.length === 0) {
-      // Pathological input — log and dismiss. No telemetry: the SDK
-      // would never emit an empty `questions` payload in practice.
+      // Pathological input — log and dismiss. The SDK would never
+      // emit an empty `questions` payload in practice.
       log.warn('acp: handleQuestion received empty questions array', {
         sessionId: this.id,
       });
@@ -1385,15 +1346,8 @@ export class AcpSession {
         sessionId: this.id,
         dropped: questions.length - 1,
       });
-      this.emitTelemetry('question_degraded', {
-        reason: 'multi_question',
-        dropped: questions.length - 1,
-      });
     }
     const q = questions[0]!;
-    if (q.multiSelect === true) {
-      this.emitTelemetry('question_degraded', { reason: 'multi_select' });
-    }
     const options = questionItemToPermissionOptions(q, 0);
     const rawToolCallId = req.toolCallId ?? 'ask-user';
     const toolCallId =
@@ -1411,14 +1365,6 @@ export class AcpSession {
         },
       });
       const answer = outcomeToQuestionAnswer(q, response);
-      if (answer === null) {
-        // Dismissed via skip / cancel / unknown optionId — telemetry
-        // matches the ask-user tool's existing `question_dismissed`
-        // event so dashboards stay coherent.
-        this.emitTelemetry('question_dismissed');
-      } else {
-        this.emitTelemetry('question_answered', { answered: Object.keys(answer).length });
-      }
       return answer;
     } catch (err) {
       log.warn('acp: requestPermission (question) failed; dismissing', {
@@ -1427,25 +1373,6 @@ export class AcpSession {
         error: err instanceof Error ? err.message : String(err),
       });
       return null;
-    }
-  }
-
-  /**
-   * Fire-and-forget telemetry emitter that guards a missing or
-   * throwing `track` sink. Mirrors the Phase 11.2 pattern in
-   * `server.ts:trackSessionStarted` — telemetry must never crash a
-   * reverse-RPC handler.
-   */
-  private emitTelemetry(event: string, properties?: Record<string, unknown>): void {
-    if (typeof this.track !== 'function') return;
-    try {
-      this.track(event, properties);
-    } catch (err) {
-      log.warn('acp: telemetry track failed', {
-        sessionId: this.id,
-        event,
-        error: err instanceof Error ? err.message : String(err),
-      });
     }
   }
 }

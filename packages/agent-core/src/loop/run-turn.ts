@@ -232,7 +232,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
     if (isAbortError(error) || signal.aborted) {
       // A deliberate user cancel travels as the signal's reason (and may be the
       // thrown error itself). Report it distinctly from a timeout or other
-      // programmatic abort so telemetry can tell the two apart.
+      // programmatic abort so the interrupt cause can tell them apart.
       const interruptReason =
         isUserCancellation(signal.reason) || isUserCancellation(error) ? 'user_cancelled' : 'aborted';
       dispatchEvent(

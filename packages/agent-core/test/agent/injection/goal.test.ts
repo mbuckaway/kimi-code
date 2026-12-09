@@ -10,7 +10,6 @@ function makeStore() {
   const agent = {
     records: { logRecord: () => {} },
     emitEvent: () => {},
-    telemetry: { track: () => {} },
   } as unknown as Agent;
   return new GoalMode(agent);
 }

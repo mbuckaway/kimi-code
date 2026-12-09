@@ -9,18 +9,11 @@ import {
 import type { AgentRecord } from '../../src/agent/records';
 import type { AgentReplayRecord } from '../../src/rpc/resumed';
 import { ErrorCodes } from '../../src/errors';
-import type { TelemetryProperties } from '../../src/telemetry';
-
-interface TelemetryRecord {
-  readonly event: string;
-  readonly properties: TelemetryProperties;
-}
 
 function makeGoalMode() {
   const records: AgentRecord[] = [];
   const replay: AgentReplayRecord[] = [];
   const events: Array<{ readonly type: string; readonly snapshot?: GoalSnapshot | null; readonly change?: GoalChange }> = [];
-  const telemetry: TelemetryRecord[] = [];
   const reminders: Array<{ readonly content: string; readonly origin: unknown }> = [];
   const agent = {
     records: {
@@ -30,11 +23,6 @@ function makeGoalMode() {
     },
     emitEvent: (event: { readonly type: string; readonly snapshot?: GoalSnapshot | null; readonly change?: GoalChange }) => {
       events.push(event);
-    },
-    telemetry: {
-      track: (event: string, properties: TelemetryProperties) => {
-        telemetry.push({ event, properties });
-      },
     },
     context: {
       appendSystemReminder: (content: string, origin: unknown) => {
@@ -53,7 +41,6 @@ function makeGoalMode() {
     records,
     replay,
     events,
-    telemetry,
     reminders,
   };
 }
@@ -232,33 +219,6 @@ describe('GoalMode accounting and budgets', () => {
     expect(snapshot.budget.tokenBudget).toBe(100);
     expect(snapshot.budget.turnBudget).toBe(2);
     expect(snapshot.budget.wallClockBudgetMs).toBe(1000);
-  });
-
-  it('tracks telemetry without goal text', async () => {
-    const { goals, telemetry } = makeGoalMode();
-
-    await goals.createGoal({ objective: 'private objective', replace: true });
-    await goals.setBudgetLimits({ budgetLimits: { tokenBudget: 100 } }, 'model');
-    await goals.incrementTurn();
-    await goals.pauseGoal({ reason: 'private pause reason' });
-    await goals.resumeGoal();
-    await goals.markComplete({ reason: 'private completion reason' }, 'model');
-
-    expect(telemetry.map((record) => record.event)).toEqual([
-      'goal_created',
-      'goal_budget_set',
-      'goal_continued',
-      'goal_status_changed',
-      'goal_status_changed',
-      'goal_status_changed',
-      'goal_cleared',
-    ]);
-    expect(telemetry[0]?.properties).toEqual({ actor: 'user', replace: true });
-    expect(telemetry[1]?.properties).toMatchObject({ actor: 'model', has_token_budget: true });
-    expect(telemetry[3]?.properties).toMatchObject({ status: 'paused', actor: 'user' });
-    expect(JSON.stringify(telemetry)).not.toContain('private objective');
-    expect(JSON.stringify(telemetry)).not.toContain('private pause reason');
-    expect(JSON.stringify(telemetry)).not.toContain('private completion reason');
   });
 });
 

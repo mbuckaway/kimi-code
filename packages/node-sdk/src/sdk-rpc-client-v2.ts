@@ -142,7 +142,6 @@ import {
   isKimiErrorCode,
   KimiError,
   limitAgentReplayByTurns,
-  noopTelemetryClient,
   parseAgentFileText,
   resolveAgentPath,
   type AgentContextData,
@@ -211,7 +210,6 @@ import {
   ISessionSkillCatalog,
   AgentTodo,
   ISessionWorkspaceContext,
-  ITelemetryService,
   IWorkspaceAliases,
   ISessionActivityView,
   IWorkspaceInstanceManager,
@@ -329,7 +327,6 @@ import type {
   SessionTodoItem,
   SessionUsage,
   SkillSummary,
-  TelemetryClient,
   UploadFileOptions,
   WorkspaceTrustInfo,
 } from '#/types';
@@ -378,9 +375,7 @@ export interface SDKRpcClientV2Options {
    * of these files.
    */
   readonly agentFiles?: readonly string[];
-  readonly telemetry?: TelemetryClient;
   readonly onOAuthRefresh?: (outcome: OAuthRefreshOutcome) => void;
-  readonly uiMode?: string;
 }
 
 /**
@@ -394,7 +389,6 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
   readonly homeDir: string;
   readonly configPath: string;
   readonly identity: KimiHostIdentity | undefined;
-  readonly telemetry: TelemetryClient;
   readonly auth: KimiAuthFacade;
   readonly klient: Klient;
 
@@ -465,7 +459,6 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       configPath: options.configPath,
     });
     ensureKimiHome(this.homeDir);
-    this.telemetry = options.telemetry ?? noopTelemetryClient;
     this.auth = new KimiAuthFacade({
       homeDir: this.homeDir,
       configPath: this.configPath,
@@ -499,7 +492,6 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
     this.app = app;
     this.klient = createKlient({ scope: app });
     this.configReady = app.accessor.get(IConfigService).ready;
-    this.installEngineTelemetry(options.telemetry);
     this.modelReady = Promise.all([
       this.configReady,
       app.accessor.get(IModelService).ready,
@@ -567,25 +559,6 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
     await drainSessionIndexMirror();
     await drainQueryStoreDisposals();
     await drainLogCloses();
-  }
-
-  /**
-   * Forward engine telemetry to the host-supplied client. Without this the
-   * client only served `KimiHarness`-level events and every engine-side event
-   * (`track2` facts from agent/session scopes) was dropped on the v2 route.
-   * The `ITelemetryAppender` shape is a structural superset of the v1
-   * `TelemetryClient`, so the client installs directly. The `telemetry`
-   * config section gates engine events the same way the v2 print runner
-   * gates them; the host keeps owning the client's lifecycle (flush /
-   * shutdown stay with the host, matching the v1 core's arrangement).
-   */
-  private installEngineTelemetry(client: TelemetryClient | undefined): void {
-    if (client === undefined) return;
-    const telemetry = this.app.accessor.get(ITelemetryService);
-    telemetry.setAppender(client);
-    void this.configReady.then(() => {
-      telemetry.setEnabled(this.engineAccessor.get(IConfigService).get('telemetry') !== false);
-    });
   }
 
   /**
@@ -719,7 +692,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
    * A v1 patch is one deep-merge over the whole document; v2 deep-merges
    * per domain with the same plain-object-recursive / array-replace
    * semantics, so the patch fans out one `config.set` per top-level field.
-   * Unknown-to-v2 fields (`yolo`, `planMode`, `telemetry`, ...) persist as
+   * Unknown-to-v2 fields (`yolo`, `planMode`, ...) persist as
    * unregistered pass-through domains, like v1's schema keeping them.
    */
   override async setConfig(patch: KimiConfigPatch): Promise<KimiConfig> {
@@ -2862,17 +2835,14 @@ export function createKimiHarnessV2(options: KimiHarnessOptions): KimiHarness {
   const rpc = new SDKRpcClientV2(options);
   return new KimiHarness(rpc, {
     identity: rpc.identity,
-    uiMode: options.uiMode,
     homeDir: rpc.homeDir,
     configPath: rpc.configPath,
     auth: rpc.auth,
-    telemetry: rpc.telemetry,
     ensureConfigFile: () => rpc.ensureConfigFile(),
     onClose: () => rpc.close(),
     // v1-core-owned ingestion limits; the v2 engine has no equivalent yet, so
     // ingestion falls back to env / built-in defaults like daemon-client hosts.
     imageLimits: undefined,
-    sessionStartedProperties: options.sessionStartedProperties,
   });
 }
 

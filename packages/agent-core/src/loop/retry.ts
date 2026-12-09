@@ -108,8 +108,8 @@ function logRequestFailure(
  * as a successful attempt. A status-error response still carried response
  * headers, so its `x-trace-id` is available on the converted error; writing
  * it here (before the failure propagates to the loop's `turn.interrupted`
- * dispatch) lets turn-level telemetry attribute the turn to the failed
- * request rather than the previous successful one. Mid-stream failures were
+ * dispatch) lets the turn-level interrupt report attribute the turn to the
+ * failed request rather than the previous successful one. Mid-stream failures were
  * already captured by the attempt's request trace; failures before any
  * response (network errors, local aborts) keep the attempt-start reset.
  */

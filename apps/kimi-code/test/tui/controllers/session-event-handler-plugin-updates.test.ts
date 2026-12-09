@@ -46,7 +46,6 @@ function makeHost() {
     showStatus: vi.fn(),
     showNotice: vi.fn(),
     updateActivityPane: vi.fn(),
-    track: vi.fn(),
     recordSessionActivity: vi.fn(),
     noteStepUsage: vi.fn(),
     noteCompactionFinished: vi.fn(),

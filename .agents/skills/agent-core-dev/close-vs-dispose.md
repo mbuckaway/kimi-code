@@ -25,7 +25,7 @@ Business shutdown is usually async. It may need to:
 - stop in-flight tasks and wait for settlement;
 - decide policy (`kill` vs `keepAliveOnExit` vs `markLost`);
 - flush write queues and persistence;
-- emit final records / events / telemetry;
+- emit final records / events;
 - close sockets, child processes, or external clients.
 
 If that logic lives in `dispose()`, it becomes fire-and-forget: the scope keeps tearing down, dependencies may be disposed immediately afterward, and the async continuation can run against a half-dead object graph.

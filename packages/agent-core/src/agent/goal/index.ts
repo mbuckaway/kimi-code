@@ -3,9 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { ErrorCodes, KimiError } from '#/errors';
 import type { Agent } from '..';
 import type { AgentRecordOf } from '../records/types';
-import {
-  type TelemetryProperties,
-} from '../../telemetry';
 
 /**
  * Durable goal-mode state owned by {@link GoalMode}.
@@ -246,7 +243,7 @@ export class GoalMode {
     state.wallClockResumedAt = undefined;
 
     if (state.status === 'complete') {
-      this.clearInternal('runtime', { emit: false, track: false });
+      this.clearInternal({ emit: false });
       return;
     }
 
@@ -375,7 +372,7 @@ export class GoalMode {
       }
       // Clear the previous goal through the same internal clear path so records
       // stay consistent before storing the replacement.
-      this.clearInternal('system');
+      this.clearInternal();
     }
 
     const completionCriterion = normalizeCompletionCriterion(input.completionCriterion);
@@ -398,7 +395,6 @@ export class GoalMode {
       objective: state.objective,
       completionCriterion: state.completionCriterion,
     });
-    this.trackGoalCreated(actor, input.replace === true);
     return this.toSnapshot(state);
   }
 
@@ -470,10 +466,6 @@ export class GoalMode {
     state.budgetLimits = { ...state.budgetLimits, ...input.budgetLimits };
     this.persistState(state);
     this.appendGoalUpdate({ budgetLimits: state.budgetLimits });
-    this.track('goal_budget_set', {
-      actor,
-      ...budgetTelemetryProperties(input.budgetLimits),
-    });
     return this.toSnapshot(state);
   }
 
@@ -488,7 +480,7 @@ export class GoalMode {
   async cancelGoal(actor: GoalActor = 'user'): Promise<GoalSnapshot> {
     const state = this.requireState();
     const snapshot = this.toSnapshot(state);
-    this.clearInternal(actor);
+    this.clearInternal();
     if (actor === 'user') {
       this.agent.context.appendSystemReminder(GOAL_CANCELLED_REMINDER, {
         kind: 'system_trigger',
@@ -550,7 +542,7 @@ export class GoalMode {
       actor,
     });
     // ...then clear the durable record (emits onGoalUpdated(null) → box clears).
-    this.clearInternal(actor);
+    this.clearInternal();
     return snapshot;
   }
 
@@ -586,25 +578,18 @@ export class GoalMode {
     state.turnsUsed += 1;
     this.persistState(state);
     this.appendGoalUpdate({ turnsUsed: state.turnsUsed });
-    this.track('goal_continued', {
-      turns_used: state.turnsUsed,
-    });
     return this.toSnapshot(state);
   }
 
   // --- Internals ---------------------------------------------------------
 
   private clearInternal(
-    actor: GoalActor,
-    opts: { emit?: boolean; track?: boolean } = {},
+    opts: { emit?: boolean } = {},
   ): void {
     const state = this.state;
     if (state === undefined) return; // idempotent
     this.persistState(undefined, { silent: opts.emit === false });
     this.agent.records.logRecord({ type: 'goal.clear' });
-    if (opts.track !== false) {
-      this.track('goal_cleared', { actor });
-    }
   }
 
   private appendStatusUpdate(state: GoalState, actor: GoalActor, reason?: string): void {
@@ -613,14 +598,6 @@ export class GoalMode {
       reason,
       wallClockMs: liveWallClockMs(state, Date.now()),
       actor,
-    });
-    this.track('goal_status_changed', {
-      actor,
-      status: state.status,
-      turns_used: state.turnsUsed,
-      tokens_used: state.tokensUsed,
-      wall_clock_ms: liveWallClockMs(state, Date.now()),
-      ...budgetTelemetryProperties(state.budgetLimits),
     });
   }
 
@@ -631,20 +608,6 @@ export class GoalMode {
       type: 'goal.update',
       ...update,
     });
-  }
-
-  private trackGoalCreated(
-    actor: GoalActor,
-    replace: boolean,
-  ): void {
-    this.track('goal_created', {
-      actor,
-      replace,
-    });
-  }
-
-  private track(event: string, properties: TelemetryProperties): void {
-    this.agent.telemetry.track(event, properties);
   }
 
   private applyStatus(
@@ -756,14 +719,6 @@ function computeBudgetReport(
     turnBudgetReached,
     wallClockBudgetReached,
     overBudget: tokenBudgetReached || turnBudgetReached || wallClockBudgetReached,
-  };
-}
-
-function budgetTelemetryProperties(limits: GoalBudgetLimits): TelemetryProperties {
-  return {
-    has_token_budget: limits.tokenBudget !== undefined,
-    has_turn_budget: limits.turnBudget !== undefined,
-    has_wall_clock_budget: limits.wallClockBudgetMs !== undefined,
   };
 }
 

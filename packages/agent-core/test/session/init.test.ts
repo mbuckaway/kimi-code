@@ -20,7 +20,6 @@ import { Session } from '../../src/session';
 import { SessionAPIImpl } from '../../src/session/rpc';
 import { estimateTokensForMessages } from '../../src/utils/tokens';
 import { createScriptedGenerate } from '../agent/harness/scripted-generate';
-import { recordingTelemetry, type TelemetryRecord } from '../fixtures/telemetry';
 import { executeTool } from '../tools/fixtures/execute-tool';
 import { createFakeKaos, toolContentString } from '../tools/fixtures/fake-kaos';
 
@@ -366,10 +365,9 @@ describe('Session.init', () => {
     }
   });
 
-  it('tracks connected and failed MCP server totals after initial load', async () => {
+  it('loads MCP servers and reports startup metrics', async () => {
     const workDir = await makeTempDir();
     const sessionDir = await makeTempDir();
-    const records: TelemetryRecord[] = [];
     const session = new Session({
       kaos: testKaos.withCwd(workDir),
       homedir: sessionDir,
@@ -394,28 +392,12 @@ describe('Session.init', () => {
           },
         },
       },
-      telemetry: recordingTelemetry(records),
     });
 
     try {
       await session.mcp.waitForInitialLoad();
       await expect(new SessionAPIImpl(session).getMcpStartupMetrics({})).resolves.toEqual({
         durationMs: expect.any(Number),
-      });
-
-      expect(records).toContainEqual({
-        event: 'mcp_connected',
-        properties: {
-          server_count: 1,
-          total_count: 2,
-        },
-      });
-      expect(records).toContainEqual({
-        event: 'mcp_failed',
-        properties: {
-          failed_count: 1,
-          total_count: 2,
-        },
       });
     } finally {
       await session.close();

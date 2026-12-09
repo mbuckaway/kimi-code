@@ -1,18 +1,8 @@
-import { createHash } from 'node:crypto';
-
 import { createControlledPromise, type ControlledPromise } from '@antfu/utils';
 import {
-  APIConnectionError,
   APIContextOverflowError,
-  APIEmptyResponseError,
-  APIProviderQuotaExhaustedError,
-  APIStatusError,
-  APITimeoutError,
-  inputTotal,
-  isContextOverflowStatusError,
   type ContentPart,
   type Message,
-  type TokenUsage,
 } from '@moonshot-ai/kosong';
 import { basename } from 'pathe';
 
@@ -28,15 +18,12 @@ import { isAbortError, isMaxStepsExceededError } from '../../loop/errors';
 import {
   createLoopEventDispatcher,
   runTurn,
-  type LLMRequestTrace,
   type ExecutableToolResult,
   type LoopEvent,
   type LoopRecordedEvent,
-  type LoopTurnInterruptedEvent,
   type LoopTurnStopReason,
 } from '../../loop/index';
 import type { AgentEvent, TurnEndedEvent, TurnEndReason } from '../../rpc';
-import type { TelemetryPropertyValue } from '../../telemetry';
 import { gateImageFormatParts } from '../../tools/support/image-compress';
 import { abortReason, abortable, isUserCancellation, userCancellationReason } from '../../utils/abort';
 import { USER_PROMPT_ORIGIN, type PromptOrigin } from '../context';
@@ -46,7 +33,7 @@ import {
   stripThinkingParts,
 } from '../context/projector';
 import { renderUserPromptHookBlockResult, renderUserPromptHookResult } from '../../session/hooks';
-import { canonicalTelemetryArgs, isPlainRecord } from './canonical-args';
+import { isPlainRecord } from './canonical-args';
 import { degradeUnresolvedVideoToTag, resolvePromptMedia } from './media-resolve';
 import { ToolCallDeduplicator } from './tool-dedup';
 import { budgetToolResultForModel } from './tool-result-budget';
@@ -141,19 +128,7 @@ export class TurnFlow {
   private turnId = -1;
   private activeTurn: 'resuming' | ActiveTurn | null = null;
   private lastTurnEndedByUser = false;
-  private readonly toolCallStartedAt = new Map<
-    string,
-    { name: string; startedAt: number; traceId: string | undefined }
-  >();
-  private readonly toolCallDupType = new Map<string, 'normal' | 'cross_step'>();
-  private readonly stepToolCallKeys = new Map<number, Set<string>>();
-  private readonly telemetryModeByTurn = new Map<number, 'agent' | 'plan'>();
   private readonly currentStepByTurn = new Map<number, number>();
-  private readonly interruptedTelemetryTurnIds = new Set<number>();
-  private readonly interruptedTraceIdByTurn = new Map<number, string | undefined>();
-  private readonly stepFailureByTurn = new Map<number, LoopTurnInterruptedEvent>();
-  private activeRequestTrace: LLMRequestTrace | undefined;
-  private latestTraceId: string | undefined;
   private currentStep = 0;
   private readonly mediaStripAccumulator: Set<string> = new Set();
   /** Turn id that should end after its current step, set by `InterruptAgent`. */
@@ -318,7 +293,7 @@ export class TurnFlow {
       return null;
     }
 
-    // Per-turn setup (telemetry, usage window, `turn.started`, appending the
+    // Per-turn setup (usage window, `turn.started`, appending the
     // prompt) now lives in `runOneTurn`, so a goal-driven run emits a clean
     // start/end pair per continuation turn rather than one mega-turn.
     this.lastTurnEndedByUser = false;
@@ -405,10 +380,6 @@ export class TurnFlow {
 
   get currentId() {
     return this.turnId;
-  }
-
-  activeRequestTraceId(): string | undefined {
-    return this.activeRequestTrace?.traceId;
   }
 
   get hasActiveTurn(): boolean {
@@ -706,12 +677,7 @@ export class TurnFlow {
     standalone: boolean,
   ): Promise<TurnEndResult> {
     this.currentStep = 0;
-    this.stepToolCallKeys.clear();
-    this.toolCallDupType.clear();
-    const telemetryMode = this.telemetryMode();
-    this.telemetryModeByTurn.set(turnId, telemetryMode);
     this.currentStepByTurn.set(turnId, 0);
-    this.agent.telemetry.track('turn_started', { turn_id: turnId, mode: telemetryMode, thinking_effort: this.agent.config.thinkingEffort, ...this.requestProtocolProps() });
     this.agent.fullCompaction.resetForTurn();
     this.agent.usage.beginTurn();
     this.agent.emitEvent({ type: 'turn.started', turnId, origin });
@@ -769,36 +735,6 @@ export class TurnFlow {
         });
         ended = { type: 'turn.ended', turnId, reason: 'failed', error: summary, durationMs: Date.now() - startedAt };
         errorEvent = { type: 'error', ...summary };
-        if (this.shouldTrackApiError(turnId)) {
-          const classification = classifyApiError(error, summary);
-          const properties: Record<string, TelemetryPropertyValue> = {
-            error_type: classification.errorType,
-            model: this.agent.config.model,
-            alias: this.agent.config.modelAlias,
-            ...this.requestProtocolProps(),
-            retryable: summary.retryable,
-            duration_ms: Date.now() - startedAt,
-          };
-          if (classification.statusCode !== undefined) {
-            properties['status_code'] = classification.statusCode;
-          }
-          const inputTokens = currentTurnInputTokens(this.agent.usage.data().currentTurn);
-          if (inputTokens !== undefined) {
-            properties['input_tokens'] = inputTokens;
-          }
-          // The failed request's own trace id: from the error response
-          // headers when it is a status error; otherwise from the in-flight
-          // capture — a failure after response headers arrived (mid-stream
-          // decode error, empty response) carries no trace on the error
-          // itself, but the request's headers were captured. Failures before
-          // any response (network errors, local aborts) leave the per-step
-          // capture empty, so those still report no trace.
-          const traceId = this.activeRequestTrace?.traceId;
-          if (traceId !== undefined) {
-            properties['trace_id'] = traceId;
-          }
-          this.agent.telemetry.track('api_error', properties);
-        }
       }
     }
     // A live turn must never end with recorded tool calls still awaiting
@@ -827,21 +763,6 @@ export class TurnFlow {
         inputData: { turnId, reason: 'cancelled' },
       });
     }
-    const terminalTraceId =
-      ended.reason === 'completed'
-        ? this.latestTraceId
-        : this.interruptedTraceIdByTurn.has(turnId)
-          ? this.interruptedTraceIdByTurn.get(turnId)
-          : this.activeRequestTrace?.traceId;
-    this.agent.telemetry.track('turn_ended', {
-      turn_id: turnId,
-      reason: ended.reason,
-      duration_ms: ended.durationMs,
-      mode: this.telemetryModeByTurn.get(turnId) ?? this.telemetryMode(),
-      thinking_effort: this.agent.config.thinkingEffort,
-      ...this.requestProtocolProps(),
-      trace_id: terminalTraceId,
-    });
     this.agent.emitEvent(ended);
     // Release the active turn in the same frame as turn.ended for a standalone
     // turn, so the session is observably idle the instant turn.ended fires.
@@ -870,27 +791,7 @@ export class TurnFlow {
     if (errorEvent !== undefined) {
       this.agent.emitEvent(errorEvent);
     }
-    if (ended.reason !== 'completed') {
-      // Fallback for turns that end abnormally without a `turn.interrupted`
-      // loop event reaching `trackLoopTelemetry` (e.g. a user-prompt hook block
-      // or an abort that bypasses the step loop). `ended.reason` maps onto the
-      // same interrupt-reason taxonomy the loop-event path uses; for a
-      // `cancelled` end the signal's reason decides user_cancelled vs aborted.
-      const interruptReason = telemetryInterruptReason(ended.reason, isUserCancellation(signal.reason));
-      this.trackTurnInterrupted(
-        turnId,
-        this.currentStepByTurn.get(turnId) ?? this.currentStep,
-        interruptReason,
-        this.activeRequestTrace?.traceId,
-      );
-    }
-    this.telemetryModeByTurn.delete(turnId);
     this.currentStepByTurn.delete(turnId);
-    this.interruptedTelemetryTurnIds.delete(turnId);
-    this.interruptedTraceIdByTurn.delete(turnId);
-    this.stepFailureByTurn.delete(turnId);
-    this.activeRequestTrace = undefined;
-    this.latestTraceId = undefined;
     return { event: ended, stopReason: completedStopReason, blockedByUserPromptHook };
   }
 
@@ -952,7 +853,7 @@ export class TurnFlow {
     let stopHookContinuationUsed = false;
     let goalOutcomeMessageContinuationUsed = false;
     let goalOutcomeToolResultPending = false;
-    const deduper = new ToolCallDeduplicator({ telemetry: this.agent.telemetry });
+    const deduper = new ToolCallDeduplicator();
     await this.agent.mcp?.waitForInitialLoad(signal);
     // Surface the active goal at the start of the turn (append-only; no-op when
     // there is no active goal). Each goal continuation is its own turn, so this
@@ -1014,9 +915,8 @@ export class TurnFlow {
               this.agent.log.warn('goal token accounting failed', { error });
             }
           },
-          onRequestTrace: (trace) => {
-            this.activeRequestTrace = trace;
-            deduper.beginStep(trace);
+          onRequestTrace: () => {
+            deduper.beginStep();
           },
           hooks: {
             beforeStep: async ({ signal: stepSignal }) => {
@@ -1228,10 +1128,6 @@ export class TurnFlow {
         reason: ended.reason,
         closed,
       });
-      this.agent.telemetry.track('tool_exchange_abandoned', {
-        reason: ended.reason,
-        closed,
-      });
     } catch (error) {
       this.agent.log.warn('failed to close abandoned tool exchange', { error });
     }
@@ -1244,7 +1140,7 @@ export class TurnFlow {
       },
       emitLiveEvent: (event: LoopEvent) => {
         this.noteFirstRequestEvent(event);
-        this.trackLoopTelemetry(event, turnId);
+        if (event.type === 'step.begin') this.beginTrackedStep(turnId, event.step);
         const mapped = mapLoopEvent(event, turnId);
         if (mapped !== undefined) this.agent.emitEvent(mapped);
       },
@@ -1269,174 +1165,9 @@ export class TurnFlow {
     }
   }
 
-  private trackLoopTelemetry(event: LoopEvent, turnId: number): void {
-    if (event.type === 'step.begin') {
-      this.beginTrackedStep(turnId, event.step);
-      return;
-    }
-    if (event.type === 'step.end') {
-      // Final write: the completed step's last attempt wins over any earlier
-      // mid-stream capture (e.g. from a retried attempt).
-      this.latestTraceId = event.traceId;
-      this.activeRequestTrace = undefined;
-      return;
-    }
-    if (event.type === 'turn.interrupted') {
-      this.interruptedTraceIdByTurn.set(turnId, event.traceId);
-      if (event.reason === 'error' && event.activeStep !== undefined) {
-        this.stepFailureByTurn.set(turnId, event);
-      }
-      this.trackTurnInterrupted(
-        turnId,
-        interruptedStep(event),
-        event.interruptReason ?? telemetryInterruptReason(event.reason, false),
-        event.traceId,
-      );
-      return;
-    }
-    this.trackToolLifecycle(event, turnId);
-  }
-
   private beginTrackedStep(turnId: number, step: number): void {
     this.currentStepByTurn.set(turnId, step);
     this.currentStep = step;
-    this.activeRequestTrace = undefined;
-    if (!this.stepToolCallKeys.has(step)) {
-      this.stepToolCallKeys.set(step, new Set());
-    }
-  }
-
-  private trackToolLifecycle(event: LoopEvent, turnId: number): void {
-    if (event.type === 'tool.call') {
-      const dupType = this.trackDuplicateToolCall(
-        turnId,
-        event.step,
-        event.name,
-        event.args,
-        event.traceId,
-      );
-      this.toolCallDupType.set(
-        event.toolCallId,
-        dupType === 'cross_step' ? 'cross_step' : 'normal',
-      );
-      this.toolCallStartedAt.set(event.toolCallId, {
-        name: event.name,
-        startedAt: Date.now(),
-        traceId: event.traceId,
-      });
-      return;
-    }
-    if (event.type === 'tool.result') {
-      const started = this.toolCallStartedAt.get(event.toolCallId);
-      if (started === undefined) return;
-      this.toolCallStartedAt.delete(event.toolCallId);
-      const dupType = this.toolCallDupType.get(event.toolCallId) ?? 'normal';
-      this.toolCallDupType.delete(event.toolCallId);
-      const outcome = telemetryToolOutcome(event.result);
-      const properties: Record<string, TelemetryPropertyValue> = {
-        turn_id: turnId,
-        tool_name: started.name,
-        outcome,
-        duration_ms: Date.now() - started.startedAt,
-        dup_type: dupType,
-        trace_id: event.traceId ?? started.traceId,
-      };
-      const errorType = outcome === 'error' ? telemetryToolErrorType(event.result) : undefined;
-      if (errorType !== undefined) {
-        properties['error_type'] = errorType;
-      }
-      this.agent.telemetry.track('tool_call', properties);
-    }
-  }
-
-  private trackDuplicateToolCall(
-    turnId: number,
-    step: number,
-    toolName: string,
-    args: unknown,
-    traceId: string | undefined,
-  ): 'normal' | 'same_step' | 'cross_step' {
-    const argsText = canonicalTelemetryArgs(args);
-    const key = `${toolName}\u0000${argsText}`;
-    const stepKeys = this.stepToolCallKeys.get(step) ?? new Set<string>();
-    this.stepToolCallKeys.set(step, stepKeys);
-
-    let dupType: 'same_step' | 'cross_step' | undefined;
-    if (stepKeys.has(key)) {
-      dupType = 'same_step';
-    } else if (this.hasPriorStepToolCallKey(step, key)) {
-      dupType = 'cross_step';
-    }
-
-    stepKeys.add(key);
-    if (dupType === undefined) return 'normal';
-
-    this.agent.telemetry.track('tool_call_dedup_detected', {
-      turn_id: turnId,
-      step_no: step,
-      tool_name: toolName,
-      dup_type: dupType,
-      args_hash: createHash('sha256').update(argsText).digest('hex').slice(0, 8),
-      trace_id: traceId,
-    });
-    return dupType;
-  }
-
-  private hasPriorStepToolCallKey(step: number, key: string): boolean {
-    for (const [seenStep, keys] of this.stepToolCallKeys) {
-      if (seenStep !== step && keys.has(key)) return true;
-    }
-    return false;
-  }
-
-  private trackTurnInterrupted(
-    turnId: number,
-    atStep: number,
-    interruptReason: TelemetryInterruptReason,
-    traceId: string | undefined,
-  ): void {
-    if (this.interruptedTelemetryTurnIds.has(turnId)) return;
-    this.interruptedTelemetryTurnIds.add(turnId);
-    this.interruptedTraceIdByTurn.set(turnId, traceId);
-    this.agent.telemetry.track('turn_interrupted', {
-      turn_id: turnId,
-      mode: this.telemetryModeByTurn.get(turnId) ?? this.telemetryMode(),
-      thinking_effort: this.agent.config.thinkingEffort,
-      at_step: atStep,
-      interrupt_reason: interruptReason,
-      ...this.requestProtocolProps(),
-      trace_id: traceId,
-    });
-  }
-
-  private telemetryMode(): 'agent' | 'plan' {
-    return this.agent.planMode.isActive ? 'plan' : 'agent';
-  }
-
-  /**
-   * Resolve the current model's provider wire type and any model-level protocol
-   * override for request telemetry. Never throws — telemetry must not break a
-   * turn over an unresolvable provider config (the step loop will surface that
-   * error on its own).
-   */
-  private requestProtocolProps(): { provider_type?: string; protocol?: string } {
-    const model = this.agent.config.modelAlias;
-    if (model === undefined) return {};
-    try {
-      const resolved = this.agent.modelProvider?.resolveProviderConfig(model);
-      if (resolved === undefined) return {};
-      return {
-        provider_type: resolved.type,
-        protocol: resolved.protocol ?? resolved.type,
-      };
-    } catch {
-      return {};
-    }
-  }
-
-  private shouldTrackApiError(turnId: number): boolean {
-    const failure = this.stepFailureByTurn.get(turnId);
-    return failure?.reason === 'error' && failure.activeStep !== undefined;
   }
 }
 
@@ -1661,136 +1392,6 @@ function toolOutputText(output: ExecutableToolResult['output']): string {
     })
     .map((part) => part.text)
     .join('');
-}
-
-function interruptedStep(event: LoopTurnInterruptedEvent): number {
-  return event.activeStep ?? event.attemptedSteps;
-}
-
-/**
- * Telemetry-facing interrupt reason. The loop reports `LoopInterruptReason`
- * (`aborted` | `max_steps` | `error`); we split `aborted` into a deliberate
- * user cancel vs. any other programmatic abort so telemetry can tell them
- * apart. `filtered` is folded in for the fallback path (turn ends flagged
- * `filtered` never emit a `turn.interrupted` loop event).
- */
-type TelemetryInterruptReason =
-  | 'user_cancelled'
-  | 'aborted'
-  | 'max_steps'
-  | 'error'
-  | 'filtered'
-  | 'blocked';
-
-function telemetryInterruptReason(
-  reason: LoopTurnInterruptedEvent['reason'] | Exclude<TurnEndedEvent['reason'], 'completed'>,
-  userCancelled: boolean,
-): TelemetryInterruptReason {
-  if ((reason === 'aborted' || reason === 'cancelled') && userCancelled) {
-    return 'user_cancelled';
-  }
-  if (reason === 'aborted' || reason === 'cancelled') return 'aborted';
-  if (reason === 'failed') return 'error';
-  if (reason === 'blocked') return 'blocked';
-  // Remaining values are `max_steps` | `error` | `filtered`, which match the
-  // telemetry enum.
-  return reason;
-}
-
-interface ApiErrorClassification {
-  readonly errorType: string;
-  readonly statusCode?: number;
-}
-
-function classifyApiError(error: unknown, summary: KimiErrorPayload): ApiErrorClassification {
-  // Quota/balance exhaustion shares status 429 with rate limits but fails
-  // fast instead of retrying — keep the two apart in telemetry.
-  if (error instanceof APIProviderQuotaExhaustedError) {
-    return { errorType: 'quota_exhausted', statusCode: error.statusCode };
-  }
-  const statusCode = apiStatusCode(error) ?? summaryStatusCode(summary);
-  if (statusCode !== undefined) {
-    if (statusCode === 429) return { errorType: 'rate_limit', statusCode };
-    if (statusCode === 401 || statusCode === 403) return { errorType: 'auth', statusCode };
-    if (statusCode >= 500) return { errorType: '5xx_server', statusCode };
-    if (isContextOverflowStatusError(statusCode, summary.message)) {
-      return { errorType: 'context_overflow', statusCode };
-    }
-    if (statusCode >= 400) return { errorType: '4xx_client', statusCode };
-    return { errorType: 'api', statusCode };
-  }
-
-  if (summary.code === ErrorCodes.PROVIDER_RATE_LIMIT) return { errorType: 'rate_limit' };
-  if (summary.code === ErrorCodes.PROVIDER_AUTH_ERROR) return { errorType: 'auth' };
-  if (summary.code === ErrorCodes.CONTEXT_OVERFLOW) return { errorType: 'context_overflow' };
-  if (isApiConnectionError(error, summary)) return { errorType: 'network' };
-  if (isApiTimeoutError(error, summary)) return { errorType: 'timeout' };
-  if (isApiEmptyResponseError(error, summary)) return { errorType: 'empty_response' };
-  return { errorType: 'other' };
-}
-
-function apiStatusCode(error: unknown): number | undefined {
-  if (error instanceof APIStatusError) {
-    const statusCode = (error as { readonly statusCode?: unknown }).statusCode;
-    return typeof statusCode === 'number' ? statusCode : undefined;
-  }
-  if (typeof error !== 'object' || error === null) return undefined;
-  const statusCode = (error as { readonly statusCode?: unknown }).statusCode;
-  if (typeof statusCode === 'number') return statusCode;
-  const status = (error as { readonly status?: unknown }).status;
-  return typeof status === 'number' ? status : undefined;
-}
-
-function summaryStatusCode(summary: KimiErrorPayload): number | undefined {
-  const statusCode = summary.details?.['statusCode'];
-  return typeof statusCode === 'number' ? statusCode : undefined;
-}
-
-function isApiConnectionError(error: unknown, summary: KimiErrorPayload): boolean {
-  return error instanceof APIConnectionError || summary.name === 'APIConnectionError';
-}
-
-function isApiTimeoutError(error: unknown, summary: KimiErrorPayload): boolean {
-  return (
-    error instanceof APITimeoutError ||
-    summary.name === 'APITimeoutError' ||
-    summary.name === 'TimeoutError'
-  );
-}
-
-function isApiEmptyResponseError(error: unknown, summary: KimiErrorPayload): boolean {
-  return error instanceof APIEmptyResponseError || summary.name === 'APIEmptyResponseError';
-}
-
-function currentTurnInputTokens(usage: TokenUsage | undefined): number | undefined {
-  if (usage === undefined) return undefined;
-  return inputTotal(usage);
-}
-
-type ToolTelemetryResult = Extract<LoopEvent, { type: 'tool.result' }>['result'];
-
-function telemetryToolOutcome(result: ToolTelemetryResult): 'success' | 'error' | 'cancelled' {
-  if (result.isError !== true) return 'success';
-  const text = toolResultText(result).toLowerCase();
-  return text.includes('aborted') ||
-    text.includes('cancelled') ||
-    text.includes('manually interrupted')
-    ? 'cancelled'
-    : 'error';
-}
-
-function telemetryToolErrorType(result: ToolTelemetryResult): string {
-  const text = toolResultText(result);
-  if (text.startsWith('Tool "') && text.includes('" not found')) return 'ToolNotFound';
-  if (text.startsWith('Invalid args for tool "')) return 'ToolInputError';
-  if (text.includes('prepareToolExecution hook failed')) return 'HookError';
-  if (text.includes('finalizeToolResult hook failed')) return 'HookError';
-  if (text.includes('blocked')) return 'ToolBlocked';
-  return 'ToolError';
-}
-
-function toolResultText(result: ToolTelemetryResult): string {
-  return toolOutputText(result.output);
 }
 
 // Output for a tool call abandoned by its turn (see closeAbandonedToolExchange):

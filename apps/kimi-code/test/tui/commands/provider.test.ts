@@ -37,7 +37,6 @@ function makeHost() {
       refreshConfigAfterLogin: vi.fn(async () => {}),
       activateModelAfterLogin: vi.fn(async () => {}),
     },
-    track: vi.fn(),
     showStatus: vi.fn(),
   } as unknown as SlashCommandHost & {
     harness: { setConfig: ReturnType<typeof vi.fn> };

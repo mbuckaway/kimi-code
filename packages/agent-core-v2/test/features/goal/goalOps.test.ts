@@ -19,7 +19,6 @@ import { IAgentLoopService } from '#/agent/loop/loop';
 import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { IAgentToolExecutorService } from '#/agent/toolExecutor/toolExecutor';
 import { ISessionUsageService } from '#/session/usage/sessionUsage';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { AppendLogStore } from '#/persistence/backends/node-fs/appendLogStore';
 import { InMemoryStorageService } from '#/persistence/backends/memory/inMemoryStorageService';
 import { IAppendLogStore } from '#/persistence/interface/appendLogStore';
@@ -60,14 +59,6 @@ function createContextStub(): IAgentContextMemoryService {
     get: () => [],
     splice: () => undefined,
   } as unknown as IAgentContextMemoryService;
-}
-
-function createTelemetryStub(): ITelemetryService {
-  return {
-    _serviceBrand: undefined,
-    track: () => undefined,
-    track2: () => undefined,
-  } as unknown as ITelemetryService;
 }
 
 function createToolExecutorStub(): IAgentToolExecutorService {
@@ -130,9 +121,7 @@ function buildHost(key: string): GoalHost {
   ix.stub(
     IAgentLifecycleService,
     lifecycleWithReminder(createReminderStub()),
-  );
-  ix.stub(ITelemetryService, createTelemetryStub());
-  ix.stub(IAgentToolExecutorService, createToolExecutorStub());
+  );  ix.stub(IAgentToolExecutorService, createToolExecutorStub());
   ix.stub(IConfigService, createConfigStub());
   ix.set(IGoalDeadlineScheduler, new SyncDescriptor(GoalDeadlineSchedulerService));
   registerTestAgentWire(ix, testWireScope(SCOPE, key), {

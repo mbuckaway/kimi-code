@@ -14,7 +14,6 @@ import { TERMINAL_STATUSES } from '#/agent/task/types';
 import { formatPlainObject } from '#/agent/task/tools/format';
 import { formatTaskList } from '#/agent/tools/task/task-list/taskListTool';
 import { IFlagService } from '#/app/flag/flag';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { abortError, linkAbortSignal } from '#/_base/utils/abort';
 import { WAIT_FOR_FLAG_ID } from './flag';
 import { IWaitForTool, WaitForInputSchema, type WaitForInput } from './task-wait';
@@ -25,8 +24,6 @@ const OUTPUT_PREVIEW_BYTES = 32 * 1024;
 const PAGING_HINT_LINES = 300;
 
 const PROGRESS_INTERVAL_MS = 1_000;
-
-type WaitForOutcome = 'completed' | 'timed_out' | 'task_not_found' | 'aborted';
 
 function terminalReason(info: AgentTaskInfo): 'timed_out' | 'stopped' | 'failed' | undefined {
   if (info.status === 'timed_out') return 'timed_out';
@@ -119,7 +116,6 @@ export class WaitForTool implements IWaitForTool {
 
   constructor(
     @IAgentTaskService private readonly tasks: IAgentTaskService,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IFlagService private readonly flags: IFlagService,
   ) {}
 
@@ -151,7 +147,6 @@ export class WaitForTool implements IWaitForTool {
 
     if (args.task_id === undefined) {
       if (runningAtStart.length === 0) {
-        this.track(args, startedAt, timeoutMs, 'completed', 0);
         return {
           output: [
             formatPlainObject({ waitStatus: 'no_tasks', waitedMs: 0, timeoutMs }),
@@ -161,7 +156,6 @@ export class WaitForTool implements IWaitForTool {
         };
       }
     } else if (this.tasks.getTask(args.task_id) === undefined) {
-      this.track(args, startedAt, timeoutMs, 'task_not_found', 0);
       return { isError: true, output: `Task not found: ${args.task_id}` };
     }
 
@@ -173,19 +167,16 @@ export class WaitForTool implements IWaitForTool {
           ? await this.waitAny(runningAtStart, timeoutMs, ctx.signal)
           : await this.tasks.wait(args.task_id, timeoutMs, ctx.signal);
     } catch (error) {
-      this.track(args, startedAt, timeoutMs, 'aborted', 0);
       throw error;
     } finally {
       progress.stop();
     }
 
     if (waited === undefined) {
-      this.track(args, startedAt, timeoutMs, 'task_not_found', 0);
       return { isError: true, output: `Task not found: ${args.task_id ?? ''}` };
     }
 
     if (!TERMINAL_STATUSES.has(waited.status)) {
-      this.track(args, startedAt, timeoutMs, 'timed_out', 0);
       return { output: this.formatTimeout(args, startedAt, timeoutMs), isError: false };
     }
 
@@ -194,7 +185,6 @@ export class WaitForTool implements IWaitForTool {
     this.tasks.markTasksDeliveredViaWait(
       [waited, ...extras].map((info) => ({ taskId: info.taskId, status: info.status })),
     );
-    this.track(args, startedAt, timeoutMs, 'completed', extras.length);
     return { output, isError: false };
   }
 
@@ -314,21 +304,6 @@ export class WaitForTool implements IWaitForTool {
     return lines;
   }
 
-  private track(
-    args: WaitForInput,
-    startedAt: number,
-    timeoutMs: number,
-    outcome: WaitForOutcome,
-    extraCompletedCount: number,
-  ): void {
-    this.telemetry.track2('wait_for_completed', {
-      outcome,
-      timeout_ms: timeoutMs,
-      waited_ms: Date.now() - startedAt,
-      has_task_id: args.task_id !== undefined,
-      extra_completed_count: extraCompletedCount,
-    });
-  }
 }
 
 registerAgentToolService(IWaitForTool, WaitForTool, {

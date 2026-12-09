@@ -45,7 +45,6 @@ function makeHost(additionalDirs: readonly string[] = []) {
     showError: vi.fn(),
     showStatus: vi.fn(),
     sendNormalUserInput: vi.fn(),
-    track: vi.fn(),
     mountEditorReplacement: vi.fn((panel: MountedPanel) => {
       mountedPanel = panel;
     }),

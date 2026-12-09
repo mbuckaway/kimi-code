@@ -63,7 +63,6 @@ export interface EditorKeyboardHost {
   releaseStagingMedia(mediaAttachmentIds: readonly number[]): void;
   recallLastQueued(): QueuedMessage | undefined;
   showError(msg: string): void;
-  track(event: string, props?: Record<string, unknown>): void;
   updateEditorBorderHighlight(text?: string): void;
   /** `undefined` means the input cannot be a `/goal` command (clear without measuring). */
   updateGoalLengthWarning(text: string | undefined): void;
@@ -258,8 +257,6 @@ export class EditorKeyboardController {
     editor.onShiftTab = () => {
       const togglePlan = (): void => {
         const next = !host.state.appState.planMode;
-        host.track('shortcut_plan_toggle', { enabled: next });
-        host.track('shortcut_mode_switch', { to_mode: next ? 'plan' : 'agent' });
         host.handlePlanToggle(next);
       };
       if (host.session === undefined) {
@@ -282,12 +279,10 @@ export class EditorKeyboardController {
     };
 
     editor.onOpenExternalEditor = () => {
-      host.track('shortcut_editor');
       void this.openExternalEditor();
     };
 
     editor.onToggleToolExpand = () => {
-      host.track('shortcut_expand');
       host.toggleToolOutputExpansion();
     };
 
@@ -296,7 +291,6 @@ export class EditorKeyboardController {
       // Disarm a pending double-press exit confirmation so expanding the
       // todo list in between two Ctrl-C presses does not accidentally exit.
       this.clearPendingExit();
-      host.track('shortcut_todo_expand');
       host.toggleTodoPanelExpansion();
       return true;
     };
@@ -435,17 +429,8 @@ export class EditorKeyboardController {
       if (host.state.appState.streamingPhase === 'idle' || host.state.appState.isCompacting) {
         return false;
       }
-      host.track('shortcut_background_task');
       host.detachCurrentForegroundTask();
       return true;
-    };
-
-    editor.onUndo = () => {
-      host.track('undo');
-    };
-
-    editor.onTextPaste = () => {
-      host.track('shortcut_paste', { kind: 'text' });
     };
 
     editor.onUpArrowEmpty = () => {
@@ -565,7 +550,6 @@ export class EditorKeyboardController {
       const attachment = this.imageStore.addVideo(media.mimeType, media.sourcePath, media.filename);
       this.host.state.editor.insertTextAtCursor?.(`${attachment.placeholder} `);
       this.host.state.ui.requestRender();
-      this.host.track('shortcut_paste', { kind: 'video' });
       attachment.pending = this.finishClipboardVideoPaste(attachment, media).catch(
         (error: unknown) => {
           this.host.showError(`Failed to process pasted video: ${formatErrorMessage(error)}`);
@@ -592,7 +576,6 @@ export class EditorKeyboardController {
     );
     this.host.state.editor.insertTextAtCursor?.(`${attachment.placeholder} `);
     this.host.state.ui.requestRender();
-    this.host.track('shortcut_paste', { kind: 'image' });
 
     attachment.pending = this.finishClipboardImagePaste(
       attachment,
@@ -629,13 +612,6 @@ export class EditorKeyboardController {
     // use the env/built-in default.
     const compressed = await compressImageForModel(originalBytes, originalMime, {
       maxEdge: this.host.harness?.imageLimits?.maxEdgePx(),
-      telemetry: {
-        client: {
-          track: (event, properties) =>
-            this.host.track(event, properties === undefined ? undefined : { ...properties }),
-        },
-        source: 'tui_paste',
-      },
     });
     // Dimensions come from the compression result, not parseImageMeta: the
     // compressor reports display space (EXIF orientation applied) — the space

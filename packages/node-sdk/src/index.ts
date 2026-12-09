@@ -70,8 +70,7 @@ export {
 export type { LogContext, LogLevel, LogPayload, Logger } from '@moonshot-ai/agent-core';
 
 // Host-side config helpers — safe config reader + config path resolution, used
-// by hosts (e.g. the CLI's server telemetry bootstrap) that need to inspect
-// config without spinning up a full KimiCore.
+// by hosts that need to inspect config without spinning up a full KimiCore.
 export { effectiveModelAlias, loadRuntimeConfigSafe, resolveConfigPath } from '@moonshot-ai/agent-core';
 export { limitAgentReplayByTurns } from '@moonshot-ai/agent-core';
 export { parseAgentFileText, resolveAgentPath } from '@moonshot-ai/agent-core';
@@ -113,7 +112,6 @@ export type {
   CompressImageResult,
   CompressBase64Result,
   ImageCompressionCaptionInput,
-  ImageCompressionTelemetry,
 } from '@moonshot-ai/agent-core';
 
 // Experimental feature flags — types only. Resolved values come from

@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { resetCapabilitiesCache, setCapabilities } from '@moonshot-ai/pi-tui';
 
-import { CLI_SHUTDOWN_TIMEOUT_MS, WEB_SHUTDOWN_FORCE_EXIT_MS } from '#/constant/app';
+import { WEB_SHUTDOWN_FORCE_EXIT_MS } from '#/constant/app';
 import { registerWebCommand } from '#/cli/sub/web';
 import type { LegacyKillDeps } from '#/cli/sub/web/legacy-kill';
 import type { ConfigReloadReport } from '#/cli/sub/web/lifecycle';
@@ -33,39 +33,21 @@ import {
 } from '#/cli/sub/web/shared';
 import { darkColors } from '#/tui/theme/colors';
 
-// Boundary stubs for the termination tests: `startServer` binds a real port and
-// the telemetry client opens a network sink. Both are installed with `doMock`
-// inside the suites that need them, never file-wide — kap-server resolves its
-// instance-registry directory from `KIMI_CODE_HOME` at import time, so a
-// file-level mock would leak past the `resetModules` isolation that the
-// rotate-token tests depend on. Every factory spreads the original module so
-// the rest of each surface stays real.
+// Boundary stubs for the termination tests: `startServer` binds a real port,
+// so it is installed with `doMock` inside the suites that need it, never
+// file-wide — kap-server resolves its instance-registry directory from
+// `KIMI_CODE_HOME` at import time, so a file-level mock would leak past the
+// `resetModules` isolation that the rotate-token tests depend on. Every factory
+// spreads the original module so the rest of each surface stays real.
 const webRunMocks = vi.hoisted(() => ({
-  flushTelemetrySync: vi.fn(),
-  initializeTelemetry: vi.fn(),
   reloadConfig: vi.fn(),
-  shutdownTelemetry: vi.fn(async () => {}),
   startServer: vi.fn(),
-  track: vi.fn(),
 }));
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return { ...actual, spawn: vi.fn() };
 });
-
-async function mockTelemetryBoundary() {
-  vi.doMock('@moonshot-ai/kimi-telemetry', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@moonshot-ai/kimi-telemetry')>();
-    return {
-      ...actual,
-      flushTelemetrySync: webRunMocks.flushTelemetrySync,
-      initializeTelemetry: webRunMocks.initializeTelemetry,
-      shutdownTelemetry: webRunMocks.shutdownTelemetry,
-      track: webRunMocks.track,
-    };
-  });
-}
 
 function stripAnsi(text: string): string {
   return text.replaceAll(/\[[0-9;]*m/g, '');
@@ -1734,13 +1716,11 @@ describe('filterDisplayAddresses', () => {
 describe('`kimi web` termination controller', () => {
   beforeEach(async () => {
     vi.resetModules();
-    await mockTelemetryBoundary();
   });
 
   afterEach(() => {
     vi.useRealTimers();
     vi.clearAllMocks();
-    vi.doUnmock('@moonshot-ai/kimi-telemetry');
   });
 
   /** Wire the controller against a fake process and a captured stdio pair. */
@@ -1928,20 +1908,8 @@ describe('`kimi web` termination controller', () => {
     expect(io.readStderr()).toContain(`Force-exiting after ${WEB_SHUTDOWN_FORCE_EXIT_MS}ms`);
   });
 
-  it('flushes telemetry exactly once, only when it force-exits', async () => {
-    expect.assertions(2);
-    vi.useFakeTimers();
-    const wedged = await installController(vi.fn(() => new Promise<void>(() => {})));
-
-    void wedged.proc.listener('SIGTERM')?.();
-    await vi.advanceTimersByTimeAsync(WEB_SHUTDOWN_FORCE_EXIT_MS);
-
-    expect(webRunMocks.flushTelemetrySync).toHaveBeenCalledTimes(1);
-    expect(wedged.proc.exit).toHaveBeenCalledWith(143);
-  });
-
   it('does not force-exit when the shutdown settles in time', async () => {
-    expect.assertions(4);
+    expect.assertions(3);
     vi.useFakeTimers();
     const { proc, io } = await installController(vi.fn(async () => {}));
 
@@ -1951,7 +1919,6 @@ describe('`kimi web` termination controller', () => {
 
     expect(io.readStderr()).toContain('Shutting down (SIGTERM)…');
     expect(io.readStderr()).not.toContain('Force-exiting');
-    expect(webRunMocks.flushTelemetrySync).not.toHaveBeenCalled();
     expect(proc.exit).toHaveBeenCalledTimes(1);
   });
 
@@ -2057,7 +2024,6 @@ describe('`kimi web` foreground shutdown', () => {
     home = mkdtempSync(join(tmpdir(), 'kimi-web-termination-'));
     vi.stubEnv('KIMI_CODE_HOME', home);
     vi.resetModules();
-    await mockTelemetryBoundary();
     vi.doMock('@moonshot-ai/kap-server', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@moonshot-ai/kap-server')>();
       return {
@@ -2068,11 +2034,6 @@ describe('`kimi web` foreground shutdown', () => {
     });
     webRunMocks.startServer.mockReset();
     webRunMocks.reloadConfig.mockReset();
-    webRunMocks.initializeTelemetry.mockReset();
-    webRunMocks.flushTelemetrySync.mockReset();
-    webRunMocks.track.mockReset();
-    webRunMocks.shutdownTelemetry.mockReset();
-    webRunMocks.shutdownTelemetry.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -2081,7 +2042,6 @@ describe('`kimi web` foreground shutdown', () => {
     rmSync(home, { recursive: true, force: true });
     vi.clearAllMocks();
     vi.doUnmock('@moonshot-ai/kap-server');
-    vi.doUnmock('@moonshot-ai/kimi-telemetry');
   });
 
   /**
@@ -2113,7 +2073,7 @@ describe('`kimi web` foreground shutdown', () => {
   });
 
   it('aborts startup with the signal code when a signal lands during bootstrap', async () => {
-    expect.assertions(4);
+    expect.assertions(3);
     const onReady = vi.fn();
     const gate = deferred<unknown>();
 
@@ -2122,7 +2082,6 @@ describe('`kimi web` foreground shutdown', () => {
     await flushMicrotasks();
 
     expect(io.readStderr()).toContain('Startup aborted (SIGTERM)');
-    expect(webRunMocks.flushTelemetrySync).toHaveBeenCalledTimes(1);
     expect(proc.exit).toHaveBeenCalledWith(143);
     expect(onReady).not.toHaveBeenCalled();
   });
@@ -2143,14 +2102,11 @@ describe('`kimi web` foreground shutdown', () => {
     expect(onReady).not.toHaveBeenCalled();
   });
 
-  it('shuts a listening server down in hook, close, telemetry order and exits 143', async () => {
+  it('shuts a listening server down in hook then close order and exits 143', async () => {
     expect.assertions(4);
     const events: string[] = [];
     const server = startedServer(async () => {
       events.push('close');
-    });
-    webRunMocks.shutdownTelemetry.mockImplementation(async () => {
-      events.push('telemetry');
     });
     const onShutdown = vi.fn(async () => {
       events.push('hook');
@@ -2164,18 +2120,15 @@ describe('`kimi web` foreground shutdown', () => {
     void proc.listener('SIGTERM')?.();
     await flushMicrotasks();
 
-    expect(events).toEqual(['hook', 'close', 'telemetry']);
+    expect(events).toEqual(['hook', 'close']);
     expect(onShutdown).toHaveBeenCalledWith('SIGTERM');
     expect(io.readStderr()).toContain('Shutting down (SIGTERM)…');
   });
 
   it('runs the shutdown hook for an API shutdown too, and only once', async () => {
-    expect.assertions(6);
+    expect.assertions(5);
     const events: string[] = [];
     const server = startedServer();
-    webRunMocks.shutdownTelemetry.mockImplementation(async () => {
-      events.push('telemetry');
-    });
     const onShutdown = vi.fn(async () => {
       events.push('hook');
     });
@@ -2188,7 +2141,7 @@ describe('`kimi web` foreground shutdown', () => {
     expect(options.onShutdownRequested).toBeTypeOf('function');
     await options.onShutdownRequested?.();
 
-    expect(events).toEqual(['hook', 'telemetry']);
+    expect(events).toEqual(['hook']);
     expect(onShutdown).toHaveBeenCalledWith('api_shutdown');
 
     await options.onShutdownRequested?.();
@@ -2196,7 +2149,6 @@ describe('`kimi web` foreground shutdown', () => {
     await flushMicrotasks();
 
     expect(onShutdown).toHaveBeenCalledTimes(1);
-    expect(webRunMocks.shutdownTelemetry).toHaveBeenCalledTimes(1);
     expect(proc.exit).toHaveBeenCalledWith(143);
   });
 
@@ -2244,7 +2196,7 @@ describe('`kimi web` foreground shutdown', () => {
   });
 
   it('force-exits at the deadline when the server close never settles', async () => {
-    expect.assertions(3);
+    expect.assertions(2);
     vi.useFakeTimers();
     const { startServerForeground } = await import('#/cli/sub/web/run');
     const { proc, io, targets } = makeTermination();
@@ -2258,7 +2210,6 @@ describe('`kimi web` foreground shutdown', () => {
     await vi.advanceTimersByTimeAsync(WEB_SHUTDOWN_FORCE_EXIT_MS);
 
     expect(io.readStderr()).toContain(`Force-exiting after ${WEB_SHUTDOWN_FORCE_EXIT_MS}ms`);
-    expect(webRunMocks.flushTelemetrySync).toHaveBeenCalledTimes(1);
     expect(proc.exit).toHaveBeenCalledWith(143);
     void run;
   });
@@ -2271,7 +2222,6 @@ describe('`kimi web` config reload on SIGHUP', () => {
     home = mkdtempSync(join(tmpdir(), 'kimi-web-sighup-'));
     vi.stubEnv('KIMI_CODE_HOME', home);
     vi.resetModules();
-    await mockTelemetryBoundary();
     vi.doMock('@moonshot-ai/kap-server', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@moonshot-ai/kap-server')>();
       return {
@@ -2282,9 +2232,6 @@ describe('`kimi web` config reload on SIGHUP', () => {
     });
     webRunMocks.startServer.mockReset();
     webRunMocks.reloadConfig.mockReset();
-    webRunMocks.flushTelemetrySync.mockReset();
-    webRunMocks.shutdownTelemetry.mockReset();
-    webRunMocks.shutdownTelemetry.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -2292,7 +2239,6 @@ describe('`kimi web` config reload on SIGHUP', () => {
     rmSync(home, { recursive: true, force: true });
     vi.clearAllMocks();
     vi.doUnmock('@moonshot-ai/kap-server');
-    vi.doUnmock('@moonshot-ai/kimi-telemetry');
   });
 
   function writeConfig(body: string): void {

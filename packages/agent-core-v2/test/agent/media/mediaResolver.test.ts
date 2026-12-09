@@ -21,7 +21,6 @@ import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
 import { IAgentStateService } from '#/agent/state/agentState';
 import { AgentStateService } from '#/agent/state/agentStateService';
 import { type GetResult, IFileService } from '#/app/file/fileService';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { ModelCapability } from '#/kosong/contract/capability';
 import type { ContentPart, Message, VideoURLPart } from '#/kosong/contract/message';
 import type { ModelRequester } from '#/kosong/model/modelRequester';
@@ -125,8 +124,6 @@ function blobStore(): IBlobStore {
   };
 }
 
-const telemetry = { track2: () => {} } as unknown as ITelemetryService;
-
 function stubMediaStore(sessionDir = '/nonexistent-session'): ISessionMediaStore {
   return {
     _serviceBrand: undefined,
@@ -216,9 +213,7 @@ function resolver(
     base: [registerStateServices],
     additionalServices: (reg) => {
       reg.defineInstance(IFileService, fileService(files));
-      reg.defineInstance(IBlobStore, blobStore());
-      reg.defineInstance(ITelemetryService, telemetry);
-      reg.defineInstance(ISessionMediaStore, mediaStore);
+      reg.defineInstance(IBlobStore, blobStore());      reg.defineInstance(ISessionMediaStore, mediaStore);
       reg.define(IAgentMediaResolverService, AgentMediaResolverService);
     },
   });
@@ -269,13 +264,13 @@ describe('AgentMediaResolverService video strategy', () => {
     const message = videoMessage(buildKimiFileUrl(FILE_ID));
 
     const upload1 = vi.fn(async (): Promise<VideoURLPart> => msPart('prov-1'));
-    await new AgentMediaResolverService(fileService(files), blobs, telemetry, new AgentStateService(), stubMediaStore()).resolve(
+    await new AgentMediaResolverService(fileService(files), blobs, new AgentStateService(), stubMediaStore()).resolve(
       [message],
       requester({ uploadVideo: upload1 }),
     );
 
     const upload2 = vi.fn(async (): Promise<VideoURLPart> => msPart('prov-2'));
-    const out = await new AgentMediaResolverService(fileService(files), blobs, telemetry, new AgentStateService(), stubMediaStore()).resolve(
+    const out = await new AgentMediaResolverService(fileService(files), blobs, new AgentStateService(), stubMediaStore()).resolve(
       [message],
       requester({ uploadVideo: upload2 }),
     );
@@ -481,7 +476,6 @@ describe('AgentMediaResolverService image strategy', () => {
     const res = new AgentMediaResolverService(
       files,
       blobStore(),
-      telemetry,
       new AgentStateService(),
       stubMediaStore(),
     );
@@ -608,7 +602,6 @@ describe('AgentMediaResolverService image strategy', () => {
     const res = new AgentMediaResolverService(
       counting.service,
       blobStore(),
-      telemetry,
       new AgentStateService(),
       stubMediaStore(),
     );
@@ -634,7 +627,6 @@ describe('AgentMediaResolverService image strategy', () => {
     const res = new AgentMediaResolverService(
       counting.service,
       blobStore(),
-      telemetry,
       new AgentStateService(),
       stubMediaStore(),
     );
@@ -656,7 +648,6 @@ describe('AgentMediaResolverService image strategy', () => {
     const res = new AgentMediaResolverService(
       counting.service,
       blobStore(),
-      telemetry,
       new AgentStateService(),
       stubMediaStore(),
     );
@@ -698,7 +689,6 @@ describe('AgentMediaResolverService image strategy', () => {
       const res = new AgentMediaResolverService(
         counting.service,
         blobStore(),
-        telemetry,
         new AgentStateService(),
         stubMediaStore(sessionDir),
       );
@@ -909,7 +899,6 @@ describe('AgentMediaResolverService scoped registration', () => {
     host = createScopedTestHost([
       stubPair(IFileService, fileService(files)),
       stubPair(IBlobStore, blobStore()),
-      stubPair(ITelemetryService, telemetry),
     ]);
     return host.child(LifecycleScope.Agent, 'main', [
       stubPair(IAgentStateService, new AgentStateService()),

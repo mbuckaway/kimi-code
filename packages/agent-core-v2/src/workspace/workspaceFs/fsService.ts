@@ -46,7 +46,6 @@ import {
   guessMime,
 } from '#/_base/utils/fileMeta';
 import { ErrorCodes, Error2, isError2, unwrapErrorCause } from '#/errors';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { IHostFileSystem, type HostDirEntry, type HostFileStat } from '#/os/interface/hostFileSystem';
 import type { RuntimePath } from '#/runtime/runtime';
 import { IRuntimeResolver } from '#/workspace/workspaceInstance/workspaceInstanceManager';
@@ -107,7 +106,6 @@ export class WorkspaceFsService implements IWorkspaceFsService {
     @IWorkspaceDirs private readonly workspaceDirs: IWorkspaceDirs,
     @IHostFileSystem private readonly hostFs: IHostFileSystem,
     @IRuntimeResolver private readonly resolver: IRuntimeResolver,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IWorkspaceGitService private readonly git: IWorkspaceGitService,
     private readonly runtimeId = 'local',
   ) {
@@ -543,12 +541,10 @@ export class WorkspaceFsService implements IWorkspaceFsService {
           return await this.suggestWithRg(query, cap, controller.signal, resolution.path, roots);
         } catch (err) {
           if (controller.signal.aborted) throw err;
-          this.telemetry.track2('fs_suggest_node_fallback', { reason: 'rg_error' });
-          return await this.suggestWithNode(query, cap, controller.signal, roots);
+                    return await this.suggestWithNode(query, cap, controller.signal, roots);
         }
       }
-      this.telemetry.track2('fs_suggest_node_fallback', { reason: 'rg_missing' });
-      return await this.suggestWithNode(query, cap, controller.signal, roots);
+            return await this.suggestWithNode(query, cap, controller.signal, roots);
     } finally {
       clearTimeout(timer);
     }
@@ -846,8 +842,7 @@ export class WorkspaceFsService implements IWorkspaceFsService {
       if (resolution !== null) {
         return await this.grepWithRg(req, controller.signal, startedAt, resolution.path);
       }
-      this.telemetry.track2('fs_grep_node_fallback', { reason: 'rg_missing' });
-      return await this.grepWithNode(req, controller.signal, startedAt);
+            return await this.grepWithNode(req, controller.signal, startedAt);
     } finally {
       clearTimeout(timer);
     }

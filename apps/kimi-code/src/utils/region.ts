@@ -3,7 +3,7 @@
  *
  * Region decides which deployment (mainland-China .com / international .ai)
  * the client's off-session endpoints point at: CDN (updates, plugins, tips),
- * site links, telemetry. The OAuth login flow itself does NOT read this — it
+ * site links. The OAuth login flow itself does NOT read this — it
  * takes explicit hosts; this cache is for everything derived afterwards.
  *
  * Resolution lives in `@moonshot-ai/kimi-code-oauth` (see `resolveKimiRegion`);

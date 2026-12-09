@@ -60,28 +60,7 @@ export interface CompressImageOptions {
   readonly maxEdge?: number;
   readonly byteBudget?: number;
   readonly maxDecodeBytes?: number;
-  readonly telemetry?: ImageCompressionTelemetry;
 }
-
-export interface ImageCompressionTelemetryClient {
-  track(
-    event: string,
-    properties?: Readonly<Record<string, string | number | boolean | null | undefined>>,
-  ): void;
-}
-
-export interface ImageCompressionTelemetry {
-  readonly client: ImageCompressionTelemetryClient;
-  readonly source: string;
-}
-
-type CompressOutcome =
-  | 'compressed'
-  | 'passthrough_fast'
-  | 'passthrough_guard'
-  | 'passthrough_unsupported'
-  | 'passthrough_unhelpful'
-  | 'passthrough_error';
 
 export interface CompressImageResult {
   readonly data: Uint8Array;
@@ -100,7 +79,6 @@ export async function compressImageForModel(
   mimeType: string,
   options: CompressImageOptions = {},
 ): Promise<CompressImageResult> {
-  const startedAt = Date.now();
   const maxEdge = options.maxEdge ?? resolveMaxImageEdgePx();
   const byteBudget = options.byteBudget ?? IMAGE_BYTE_BUDGET;
   const maxDecodeBytes = options.maxDecodeBytes ?? MAX_IMAGE_DECODE_BYTES;
@@ -118,34 +96,24 @@ export async function compressImageForModel(
     originalByteLength: bytes.length,
     finalByteLength: bytes.length,
   });
-  const finish = (outcome: CompressOutcome, result: CompressImageResult): CompressImageResult => {
-    reportCompressEvent(options.telemetry, {
-      outcome,
-      startedAt,
-      inputMime: normalizedMime,
-      exifTransposed: dims?.transposed === true,
-      result,
-    });
-    return result;
-  };
 
-  if (bytes.length === 0) return finish('passthrough_unsupported', passthrough());
-  if (!RECODABLE_MIME.has(normalizedMime)) return finish('passthrough_unsupported', passthrough());
+  if (bytes.length === 0) return passthrough();
+  if (!RECODABLE_MIME.has(normalizedMime)) return passthrough();
   if (normalizedMime === 'image/webp' && isAnimatedWebp(bytes)) {
-    return finish('passthrough_unsupported', passthrough());
+    return passthrough();
   }
 
   const longestEdge = dims ? Math.max(dims.width, dims.height) : 0;
   const withinBytes = bytes.length <= byteBudget;
   const withinEdge = longestEdge > 0 && longestEdge <= maxEdge;
   if (withinBytes && (withinEdge || longestEdge === 0)) {
-    return finish('passthrough_fast', passthrough());
+    return passthrough();
   }
 
   if (dims && dims.width * dims.height > MAX_DECODE_PIXELS) {
-    return finish('passthrough_guard', passthrough());
+    return passthrough();
   }
-  if (bytes.length > maxDecodeBytes) return finish('passthrough_guard', passthrough());
+  if (bytes.length > maxDecodeBytes) return passthrough();
 
   try {
     const image = await decodeToJimp(bytes, normalizedMime);
@@ -165,9 +133,9 @@ export async function compressImageForModel(
     const finalPixels = encoded.width * encoded.height;
     const shrankBytes = encoded.data.length < bytes.length;
     const shrankPixels = finalPixels < originalPixels;
-    if (!shrankBytes && !shrankPixels) return finish('passthrough_unhelpful', passthrough());
+    if (!shrankBytes && !shrankPixels) return passthrough();
 
-    return finish('compressed', {
+    return {
       data: encoded.data,
       mimeType: encoded.mimeType,
       width: encoded.width,
@@ -177,9 +145,9 @@ export async function compressImageForModel(
       changed: true,
       originalByteLength: bytes.length,
       finalByteLength: encoded.data.length,
-    });
+    };
   } catch {
-    return finish('passthrough_error', passthrough());
+    return passthrough();
   }
 }
 
@@ -200,7 +168,6 @@ export async function compressBase64ForModel(
   mimeType: string,
   options: CompressImageOptions = {},
 ): Promise<CompressBase64Result> {
-  const startedAt = Date.now();
   const maxDecodeBytes = options.maxDecodeBytes ?? MAX_IMAGE_DECODE_BYTES;
   const approxBytes = Math.floor((base64.length * 3) / 4);
   if (approxBytes > maxDecodeBytes) {
@@ -215,13 +182,6 @@ export async function compressBase64ForModel(
       originalByteLength: approxBytes,
       finalByteLength: approxBytes,
     };
-    reportCompressEvent(options.telemetry, {
-      outcome: 'passthrough_guard',
-      startedAt,
-      inputMime: normalizeImageMime(mimeType),
-      exifTransposed: false,
-      result,
-    });
     return result;
   }
   let bytes: Buffer;
@@ -239,13 +199,6 @@ export async function compressBase64ForModel(
       originalByteLength: 0,
       finalByteLength: 0,
     };
-    reportCompressEvent(options.telemetry, {
-      outcome: 'passthrough_error',
-      startedAt,
-      inputMime: normalizeImageMime(mimeType),
-      exifTransposed: false,
-      result,
-    });
     return result;
   }
   const result = await compressImageForModel(bytes, mimeType, options);
@@ -418,38 +371,28 @@ export async function cropImageForModel(
   region: ImageCropRegion,
   options: CropImageOptions = {},
 ): Promise<CropImageOutcome> {
-  const startedAt = Date.now();
   const maxEdge = options.maxEdge ?? resolveMaxImageEdgePx();
   const byteBudget = options.byteBudget ?? IMAGE_BYTE_BUDGET;
   const maxDecodeBytes = options.maxDecodeBytes ?? MAX_IMAGE_DECODE_BYTES;
   const normalizedMime = normalizeImageMime(mimeType);
 
-  const fail = (errorKind: CropErrorKind, error: string): CropImageFailure => {
-    reportCropEvent(options.telemetry, { startedAt, ok: false, errorKind });
-    return { ok: false, error };
-  };
-  const succeed = (result: CropImageSuccess): CropImageSuccess => {
-    reportCropEvent(options.telemetry, { startedAt, ok: true, result });
-    return result;
-  };
+  const fail = (error: string): CropImageFailure => ({ ok: false, error });
 
   if (bytes.length === 0) {
-    return fail('empty', 'The image is empty.');
+    return fail('The image is empty.');
   }
   if (!RECODABLE_MIME.has(normalizedMime)) {
     return fail(
-      'unsupported_format',
       `Cropping is only supported for PNG, JPEG, and WebP images; got ${mimeType}.`,
     );
   }
   if (normalizedMime === 'image/webp' && isAnimatedWebp(bytes)) {
-    return fail('unsupported_format', 'Cropping is not supported for animated WebP images.');
+    return fail('Cropping is not supported for animated WebP images.');
   }
   if (
     ![region.x, region.y, region.width, region.height].every((value) => Number.isFinite(value))
   ) {
     return fail(
-      'region_invalid',
       `Region coordinates must be finite numbers; got x=${String(region.x)}, ` +
         `y=${String(region.y)}, width=${String(region.width)}, height=${String(region.height)}.`,
     );
@@ -457,12 +400,11 @@ export async function cropImageForModel(
   const dims = sniffImageDimensions(bytes);
   if (dims && dims.width * dims.height > MAX_DECODE_PIXELS) {
     return fail(
-      'too_large',
       `The image (${String(dims.width)}x${String(dims.height)} pixels) is too large to decode for cropping.`,
     );
   }
   if (bytes.length > maxDecodeBytes) {
-    return fail('too_large', 'The image is too large to decode for cropping.');
+    return fail('The image is too large to decode for cropping.');
   }
 
   try {
@@ -474,7 +416,6 @@ export async function cropImageForModel(
     const y = Math.floor(region.y);
     if (x < 0 || y < 0 || x >= originalWidth || y >= originalHeight || region.width < 1 || region.height < 1) {
       return fail(
-        'out_of_bounds',
         `Region (x=${String(region.x)}, y=${String(region.y)}, width=${String(region.width)}, ` +
           `height=${String(region.height)}) lies outside the ${String(originalWidth)}x${String(originalHeight)} image.`,
       );
@@ -491,14 +432,13 @@ export async function cropImageForModel(
         : await image.getBuffer('image/jpeg', { quality: 90 });
       if (buffer.length > byteBudget) {
         return fail(
-          'budget',
           `The cropped region encodes to ${String(buffer.length)} bytes ` +
             `(${formatByteSize(buffer.length)}), over the ${String(byteBudget)}-byte ` +
             `(${formatByteSize(byteBudget)}) per-image limit. ` +
             'Choose a smaller region, or allow downscaling.',
         );
       }
-      return succeed({
+      return {
         ok: true,
         data: new Uint8Array(buffer),
         mimeType: preferLossless ? 'image/png' : 'image/jpeg',
@@ -510,7 +450,7 @@ export async function cropImageForModel(
         resized: false,
         originalByteLength: bytes.length,
         finalByteLength: buffer.length,
-      });
+      };
     }
 
     fitWithinEdge(image, maxEdge);
@@ -519,7 +459,7 @@ export async function cropImageForModel(
       byteBudget,
       fallbackEdges: FALLBACK_EDGES_PX,
     });
-    return succeed({
+    return {
       ok: true,
       data: new Uint8Array(encoded.data),
       mimeType: encoded.mimeType,
@@ -531,10 +471,9 @@ export async function cropImageForModel(
       resized: encoded.width !== w || encoded.height !== h,
       originalByteLength: bytes.length,
       finalByteLength: encoded.data.length,
-    });
+    };
   } catch (error) {
     return fail(
-      'decode_failed',
       `Failed to decode the image for cropping: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
@@ -697,85 +636,4 @@ function fitWithinEdge(image: JimpImage, edge: number): boolean {
     h: Math.max(1, Math.round(image.height * factor)),
   });
   return true;
-}
-
-type CropErrorKind =
-  | 'empty'
-  | 'unsupported_format'
-  | 'region_invalid'
-  | 'too_large'
-  | 'out_of_bounds'
-  | 'budget'
-  | 'decode_failed';
-
-interface CompressEventResult {
-  readonly mimeType: string;
-  readonly width: number;
-  readonly height: number;
-  readonly originalWidth: number;
-  readonly originalHeight: number;
-  readonly originalByteLength: number;
-  readonly finalByteLength: number;
-}
-
-function reportCompressEvent(
-  telemetry: ImageCompressionTelemetry | undefined,
-  input: {
-    readonly outcome: CompressOutcome;
-    readonly startedAt: number;
-    readonly inputMime: string;
-    readonly exifTransposed: boolean;
-    readonly result: CompressEventResult;
-  },
-): void {
-  if (telemetry === undefined) return;
-  try {
-    telemetry.client.track('image_compress', {
-      source: telemetry.source,
-      outcome: input.outcome,
-      input_mime: input.inputMime,
-      output_mime: normalizeImageMime(input.result.mimeType),
-      original_bytes: input.result.originalByteLength,
-      final_bytes: input.result.finalByteLength,
-      original_width: input.result.originalWidth,
-      original_height: input.result.originalHeight,
-      final_width: input.result.width,
-      final_height: input.result.height,
-      exif_transposed: input.exifTransposed,
-      duration_ms: Date.now() - input.startedAt,
-    });
-  } catch {
-  }
-}
-
-function reportCropEvent(
-  telemetry: ImageCompressionTelemetry | undefined,
-  input: {
-    readonly startedAt: number;
-    readonly ok: boolean;
-    readonly errorKind?: CropErrorKind;
-    readonly result?: CropImageSuccess;
-  },
-): void {
-  if (telemetry === undefined) return;
-  try {
-    const { result } = input;
-    const originalPixels =
-      result === undefined ? 0 : result.originalWidth * result.originalHeight;
-    telemetry.client.track('image_crop', {
-      source: telemetry.source,
-      ok: input.ok,
-      error_kind: input.errorKind,
-      resized: result?.resized,
-      original_width: result?.originalWidth,
-      original_height: result?.originalHeight,
-      region_area_ratio:
-        result === undefined || originalPixels === 0
-          ? undefined
-          : (result.region.width * result.region.height) / originalPixels,
-      final_bytes: result?.finalByteLength,
-      duration_ms: Date.now() - input.startedAt,
-    });
-  } catch {
-  }
 }

@@ -20,11 +20,6 @@ import {
   type ServerLogger,
 } from '@moonshot-ai/kap-server';
 import { resolveConfigPath, resolveKimiHome } from '@moonshot-ai/kimi-code-sdk';
-import {
-  flushTelemetrySync,
-  shutdownTelemetry,
-  track,
-} from '@moonshot-ai/kimi-telemetry';
 import chalk from 'chalk';
 import { type Command, Option } from 'commander';
 
@@ -35,7 +30,6 @@ import { openUrl as defaultOpenUrl } from '#/utils/open-url';
 import { getDataDir } from '#/utils/paths';
 import { generateRemoteControlQr } from '#/utils/remote-control-qr';
 
-import { initializeServerTelemetry } from '../../telemetry';
 import {
   createKimiCodeHostIdentity,
   getHostPackageRoot,
@@ -559,9 +553,6 @@ async function runServerInProcess(
   cliOptions: ServerCliOptions,
 ): Promise<never> {
   const version = getVersion();
-  // Registers the telemetry provider for `track` / `shutdownTelemetry`; the
-  // client itself is not passed into kap-server.
-  initializeServerTelemetry({ version });
 
   let running: RoutedServer | undefined;
   // The reason of the first shutdown request, and the guard that keeps a second
@@ -619,14 +610,6 @@ async function runServerInProcess(
         'server shutdown error',
       );
     }
-    try {
-      await shutdownTelemetry({ timeoutMs: CLI_SHUTDOWN_TIMEOUT_MS });
-    } catch (error) {
-      server.logger.error(
-        { err: error instanceof Error ? error : new Error(String(error)) },
-        'telemetry shutdown error',
-      );
-    }
   }
 
   async function shutdown(reason: string): Promise<void> {
@@ -634,13 +617,10 @@ async function runServerInProcess(
     stopReason = reason;
     if (running === undefined) {
       // The signal landed while `startServer` was still in flight: nothing is
-      // listening yet, so there is no connection to drain, and neither telemetry
-      // flush is reachable on this path — `closeRunningServer`'s never runs and
-      // the `onReady` failure path is not in play. Report it, flush by hand, and
-      // let the handler exit; the check after `startServer` closes the server if
+      // listening yet, so there is no connection to drain. Report it and let
+      // the handler exit; the check after `startServer` closes the server if
       // the startup still completes.
       targets.stderr.write(`Startup aborted (${reason})\n`);
-      flushTelemetrySync();
       return;
     }
     await closeRunningServer(running, reason);
@@ -726,23 +706,11 @@ async function runServerInProcess(
         // itself after this returns.
         stopReason = 'api_shutdown';
         await runShutdownHook('api_shutdown', logger);
-        try {
-          await shutdownTelemetry({ timeoutMs: CLI_SHUTDOWN_TIMEOUT_MS });
-        } catch (error) {
-          logger.error(
-            { err: error instanceof Error ? error : new Error(String(error)) },
-            'telemetry shutdown error',
-          );
-        }
       },
       allowedHosts: options.allowedHosts,
       disableAuth: options.dangerousBypassAuth,
       enableKimiOauth: options.enableKimiOauth,
       webTitle: options.webTitle,
-      // Attach the engine's cloud telemetry appender (still gated by the config
-      // `telemetry` toggle). Complements the v1 client registered above, which
-      // only covers host-level events.
-      telemetry: true,
       webAssetsDir,
     });
   } catch (error) {
@@ -771,8 +739,6 @@ async function runServerInProcess(
     });
   }
 
-  track('server_started', { daemon: false });
-
   running.logger.info({ address: running.address }, 'server ready');
 
   try {
@@ -782,7 +748,6 @@ async function runServerInProcess(
       await hooks.onShutdown?.('startup_failed');
     } finally {
       await running.close();
-      await shutdownTelemetry({ timeoutMs: CLI_SHUTDOWN_TIMEOUT_MS });
     }
     uninstallSignalHandlers();
     throw error;

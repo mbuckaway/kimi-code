@@ -17,7 +17,6 @@ import {
   ISessionMediaStore,
   ISessionSkillCatalog,
   ISkillDiscovery,
-  ITelemetryService,
   IWorkspaceService,
   InMemorySkillCatalog,
   isError2,
@@ -254,14 +253,12 @@ export function registerSkillsRoutes(app: SkillsRouteHost, core: Scope): void {
             attachments,
             resolved.handle.accessor.get(ISessionMediaStore),
           );
-          const telemetry = core.accessor.get(ITelemetryService).withContext({ sessionId: session_id });
           const sessionDir = resolved.handle.accessor.get(ISessionContext).sessionDir;
           preparedMedia = await resolvePromptMediaFiles(
             attachments,
             core.accessor.get(IFileService),
             core.accessor.get(IBootstrapService).cacheDir,
             {
-              telemetry,
               resolveOriginalsDir: async () => sessionMediaOriginalsDir(sessionDir),
               resolveAttachmentsDir: async () => join(sessionDir, 'attachments'),
             },

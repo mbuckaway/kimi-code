@@ -89,8 +89,6 @@ import { IAgentToolExecutorService } from '#/agent/toolExecutor/toolExecutor';
 import { IAgentLoopService } from '#/agent/loop/loop';
 import { IAgentPromptService } from '#/agent/prompt/prompt';
 import { IAgentFullCompactionService } from '#/agent/fullCompaction/fullCompaction';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
-import { IAgentTelemetryContextService } from '#/app/telemetry/agentTelemetryContext';
 import { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { ISessionAgentProfileCatalog } from '#/session/sessionAgentProfileCatalog/sessionAgentProfileCatalog';
@@ -109,7 +107,6 @@ import {
   IWorkspaceInstanceManager,
 } from '#/workspace/workspaceInstance/workspaceInstanceManager';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubAgentContext } from '../../agent/agentContext/stubs';
 
 const noopLog = {
@@ -364,19 +361,6 @@ describe('AgentLifecycleService', () => {
       _serviceBrand: undefined,
       drain: promptDrain,
     } as unknown as IAgentPromptService);
-    ix.stub(ITelemetryService, {
-      _serviceBrand: undefined,
-      track2: () => {},
-      withContext: () => ({
-        _serviceBrand: undefined,
-        track2: () => {},
-      }) as unknown as ITelemetryService,
-    } as unknown as ITelemetryService);
-    ix.stub(IAgentTelemetryContextService, {
-      _serviceBrand: undefined,
-      get: () => ({ mode: 'agent' }),
-      set: () => {},
-    });
     ix.stub(IHostEnvironment, { _serviceBrand: undefined } as IHostEnvironment);
     ix.stub(IHostFileSystem, { _serviceBrand: undefined } as IHostFileSystem);
     ix.stub(IHostClock, { _serviceBrand: undefined } as IHostClock);
@@ -863,26 +847,6 @@ describe('AgentLifecycleService', () => {
 
     const second = await svc.create({});
     expect(second.agentId).toBe('agent-3');
-  });
-
-  it('seeds each agent scope with a telemetry view bound to its own agent id', async () => {
-    const records: TelemetryRecord[] = [];
-    ix.stub(ITelemetryService, recordingTelemetry(records));
-    const svc = ix.get(IAgentLifecycleService);
-    await svc.create({ agentId: 'main' });
-    const sub = await svc.create({});
-
-    svc.handleOf('main')!.accessor.get(ITelemetryService).track2('yolo_toggle', { enabled: true });
-    svc.handleOf(sub.agentId)!.accessor.get(ITelemetryService).track2('yolo_toggle', { enabled: false });
-
-    expect(records).toContainEqual({
-      event: 'yolo_toggle',
-      properties: { agent_id: 'main', enabled: true },
-    });
-    expect(records).toContainEqual({
-      event: 'yolo_toggle',
-      properties: { agent_id: sub.agentId, enabled: false },
-    });
   });
 
   it('create assigns sequential ids when unspecified', async () => {

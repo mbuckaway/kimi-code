@@ -18,7 +18,6 @@ import { ISessionIndex, ISessionIndexMirror } from '#/app/sessionIndex/sessionIn
 import { ISessionManager } from '#/app/sessionManager/sessionManager';
 import { IBuiltinSkillSource } from '#/features/skill/catalog/builtinSkillSource';
 import { IAppStateService } from '#/app/state/appState';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import { LifecycleScope } from '#/app/scopes';
 import { IWorkspaceService, type Workspace } from '#/app/workspace/workspace';
 import { IModelCatalog } from '#/kosong/model/catalog';
@@ -74,7 +73,6 @@ export class WorkspaceInstanceManager implements IWorkspaceInstanceManager {
     @IAgentProfileRegistry private readonly agentProfiles: IAgentProfileRegistry,
     @IBuiltinAgentProfileLoader private readonly builtinAgentProfiles: IBuiltinAgentProfileLoader,
     @IBuiltinSkillSource private readonly builtinSkills: IBuiltinSkillSource,
-    @ITelemetryService private readonly telemetry: ITelemetryService,
     @IAppendLogStore private readonly appendLogStore: IAppendLogStore,
     @IAtomicDocumentStore private readonly docs: IAtomicDocumentStore,
     @IFileSystemStorageService private readonly storage: IFileSystemStorageService,
@@ -216,7 +214,6 @@ export class WorkspaceInstanceManager implements IWorkspaceInstanceManager {
         agentProfiles: this.agentProfiles,
         builtinAgentProfiles: this.builtinAgentProfiles,
         builtinSkills: this.builtinSkills,
-        telemetry: this.telemetry,
         docs: this.docs,
         createSessionController: (input) => new SessionLifecycleService(
           this.instantiation,
@@ -231,7 +228,6 @@ export class WorkspaceInstanceManager implements IWorkspaceInstanceManager {
           this.log,
           input.fs,
           this.event,
-          this.telemetry,
           input.workspaceAgentProfiles,
           input.extraAgentProfiles,
           input.explicitAgentProfiles,

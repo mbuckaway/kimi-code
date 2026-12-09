@@ -10,7 +10,6 @@ import type { ContextMessage } from '../../src/agent/context/types';
 import { buildImageCompressionCaption } from '../../src/tools/support/image-compress';
 import { estimateTokensForMessages } from '../../src/utils/tokens';
 import { createFakeKaos } from '../tools/fixtures/fake-kaos';
-import { recordingTelemetry, type TelemetryRecord } from '../fixtures/telemetry';
 import { testAgent } from './harness/agent';
 
 describe('Agent context', () => {
@@ -179,21 +178,6 @@ describe('Agent context', () => {
     expect(ctx.agent.context.history[0]!.origin).toEqual({
       kind: 'hook_result',
       event: 'PostToolUse',
-    });
-  });
-
-  it('tracks conversation_undo when undoHistory reverts a user message', async () => {
-    const records: TelemetryRecord[] = [];
-    const ctx = testAgent({ telemetry: recordingTelemetry(records) });
-    ctx.configure();
-
-    ctx.agent.context.appendUserMessage([{ type: 'text', text: 'hello' }]);
-
-    await ctx.agent.rpcMethods.undoHistory({ count: 1 });
-
-    expect(records).toContainEqual({
-      event: 'conversation_undo',
-      properties: { count: 1 },
     });
   });
 

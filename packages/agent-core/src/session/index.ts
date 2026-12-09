@@ -66,7 +66,6 @@ import {
   type SkillRoot,
   type SkillSummary,
 } from '../skill';
-import { noopTelemetryClient, type TelemetryClient, withTelemetryProperties } from '../telemetry';
 import { SessionSubagentHost } from './subagent-host';
 import { sessionMediaOriginalsDir } from '../tools/support/image-originals';
 import type { ToolServices } from '../tools/support/services';
@@ -106,7 +105,6 @@ export interface SessionOptions {
    * snapshot.
    */
   readonly mcpConfigResolver?: (name: string) => Promise<McpRegistryEntry | undefined>;
-  readonly telemetry?: TelemetryClient | undefined;
   readonly pluginSessionStarts?: readonly EnabledPluginSessionStart[];
   readonly pluginCommands?: readonly PluginCommandDef[];
   readonly pluginSystemPrompts?: readonly EnabledPluginSystemPrompt[];
@@ -239,7 +237,6 @@ async function waitForSettlementOrTimeout(
 
 export class Session {
   readonly rpc: SDKSessionRPC;
-  readonly telemetry: TelemetryClient;
   readonly skills: SessionSkillRegistry;
   readonly agents: Map<string, AgentEntry> = new Map();
   readonly mcp: McpConnectionManager;
@@ -307,7 +304,6 @@ export class Session {
       cwd: options.kaos.getcwd(),
       sessionId: options.id,
     });
-    this.telemetry = options.telemetry ?? noopTelemetryClient;
     this.toolKaos = options.kaos;
     this.persistenceKaos = options.persistenceKaos ?? options.kaos;
     this.additionalDirs = normalizeAdditionalDirs(options.additionalDirs ?? []);
@@ -1210,25 +1206,6 @@ export class Session {
     const servers = this.options.mcpConfig?.servers;
     if (servers === undefined || Object.keys(servers).length === 0) return;
     await this.mcp.connectAll(servers, this.options.mcpConfig?.sources);
-    const entries = this.mcp.list().filter((entry) => entry.status !== 'disabled');
-    const totalCount = entries.length;
-    if (totalCount === 0) return;
-
-    const connectedCount = entries.filter((entry) => entry.status === 'connected').length;
-    if (connectedCount > 0) {
-      this.telemetry.track('mcp_connected', {
-        server_count: connectedCount,
-        total_count: totalCount,
-      });
-    }
-
-    const failedCount = entries.filter((entry) => entry.status === 'failed').length;
-    if (failedCount > 0) {
-      this.telemetry.track('mcp_failed', {
-        failed_count: failedCount,
-        total_count: totalCount,
-      });
-    }
   }
 
   private emitInitialMcpLoadError(error: unknown): void {
@@ -1313,7 +1290,6 @@ export class Session {
       subagentHost,
       mcp: this.mcp,
       permission: this.permissionOptions(parentAgentId, config.permission),
-      telemetry: withTelemetryProperties(this.telemetry, { agent_id: id }),
       log: this.log.createChild({ agentId: id }),
       pluginSessionStarts: type === 'main' ? this.options.pluginSessionStarts : undefined,
       pluginCommands: type === 'main' ? this.options.pluginCommands : undefined,

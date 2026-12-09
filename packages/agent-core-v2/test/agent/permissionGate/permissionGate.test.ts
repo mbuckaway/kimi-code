@@ -19,13 +19,11 @@ import {
 } from '#/agent/permissionRules/permissionRules';
 import { IAgentToolApprovalService } from '#/agent/toolApproval/toolApproval';
 import { IAgentToolExecutorService } from '#/agent/toolExecutor/toolExecutor';
-import { ITelemetryService } from '#/app/telemetry/telemetry';
 import type { ToolCall } from '#/kosong/contract/message';
 
 import { stubPermissionModeService } from '../permissionMode/stubs';
 import { stubPermissionPolicyService } from '../permissionPolicy/stubs';
 import { stubPermissionRulesService } from '../permissionRules/stubs';
-import { recordingTelemetry, type TelemetryRecord } from '../../app/telemetry/stubs';
 import { stubToolExecutorEvents, type ToolExecutorEventStubs } from '../toolExecutor/stubs';
 
 function makeContext(
@@ -58,7 +56,6 @@ describe('AgentPermissionGate', () => {
   let mode: PermissionMode;
   let rules: readonly PermissionRule[];
   let policyResult: PermissionPolicyEvaluation | undefined;
-  let records: TelemetryRecord[];
   let executorEvents: ToolExecutorEventStubs;
   let resolvePermissionResolution: ReturnType<
     typeof vi.fn<IAgentToolApprovalService['resolvePermissionResolution']>
@@ -72,7 +69,6 @@ describe('AgentPermissionGate', () => {
     mode = 'auto';
     rules = [];
     policyResult = undefined;
-    records = [];
     executorEvents = stubToolExecutorEvents();
     resolvePermissionResolution = vi.fn(async () => undefined);
     requestToolApproval = vi.fn(async () => undefined);
@@ -91,9 +87,7 @@ describe('AgentPermissionGate', () => {
           IAgentPermissionPolicyService,
           stubPermissionPolicyService(() => policyResult),
         );
-        reg.defineInstance(IAgentToolApprovalService, toolApproval);
-        reg.defineInstance(ITelemetryService, recordingTelemetry(records));
-        reg.defineInstance(IAgentToolExecutorService, executorEvents.executor);
+        reg.defineInstance(IAgentToolApprovalService, toolApproval);        reg.defineInstance(IAgentToolExecutorService, executorEvents.executor);
         reg.define(IAgentPermissionGate, AgentPermissionGate);
       },
       strict: true,
@@ -112,7 +106,6 @@ describe('AgentPermissionGate', () => {
 
     expect(await svc.authorize(makeContext('bash'))).toBeUndefined();
     expect(resolvePermissionResolution).not.toHaveBeenCalled();
-    expect(records).toEqual([]);
   });
 
   it('forwards the policy resolution to the approval service and returns its result', async () => {
@@ -138,34 +131,6 @@ describe('AgentPermissionGate', () => {
     const svc = make();
 
     expect(await svc.authorize(makeContext('bash'))).toEqual({ executionMetadata });
-  });
-
-  it('tracks the policy decision with the reason payload', async () => {
-    policyResult = {
-      policyName: 'user-configured-deny',
-      result: {
-        kind: 'deny',
-        message: 'nope',
-        reason: { matched_rule: 'Bash', match_strategy: 'literal' },
-      },
-    };
-    const svc = make();
-
-    await svc.authorize(makeContext('Bash'));
-
-    expect(records).toContainEqual({
-      event: 'permission_policy_decision',
-      properties: {
-        turn_id: 1,
-        tool_call_id: 'call-Bash',
-        policy_name: 'user-configured-deny',
-        tool_name: 'Bash',
-        permission_mode: 'auto',
-        decision: 'deny',
-        matched_rule: 'Bash',
-        match_strategy: 'literal',
-      },
-    });
   });
 
   it('vetoes with the resolved denial and ends adjudication on a deny resolution', async () => {
